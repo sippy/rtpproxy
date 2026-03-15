@@ -1,3 +1,12 @@
+/*
+ * Input layout: [1 op byte][chunks...], where each chunk is a
+ * length-framed payload (rfz_get_chunk()). The payload's first byte is
+ * a type selector:
+ *   0      : the rest is an rtpp command, executed via
+ *            ExecuteRTPPCommand() (command injection);
+ *   nonzero: [16-byte sockaddr_in][RTP packet bytes], injected into
+ *            every session's streams.
+ */
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -170,13 +179,19 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
     struct rfz_chunk chunk = {.rem_size = size, .rem_data = data};
     struct foreach_args fa = {.rsp = &rs};
 
+    int minchunk_s = sizeof(struct sockaddr_in) + 1;
     do {
         chunk = rfz_get_chunk(chunk.rem_data, chunk.rem_size);
-        if (chunk.size < sizeof(struct sockaddr_in))
+        if (chunk.size < minchunk_s)
             break;
-        if (chunk.size > sizeof(struct sockaddr_in) + MAX_RPKT_LEN)
+        if (chunk.size > minchunk_s + MAX_RPKT_LEN)
             break;
-        fa.chunk = chunk;
+        if (chunk.data[0] == 0) {
+            ExecuteRTPPCommand(&gconf, chunk.data + 1, chunk.size - 1, 0);
+            continue;
+        }
+        fa.chunk.data = chunk.data + 1;
+        fa.chunk.size = chunk.size - 1;
         CALL_SMETHOD(gconf.cfsp->sessions_ht, foreach, proc_foreach, (void *)&fa, NULL);
     } while (chunk.rem_size > 1);
 
