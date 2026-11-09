@@ -115,6 +115,7 @@
 #include "rtpp_debug.h"
 #include "rtpp_locking.h"
 #include "rtpp_nofile.h"
+#include "rtpp_record_util.h"
 #include "advanced/pproc_manager.h"
 #include "ucl.h"
 #include "rtpp_ucl.h"
@@ -153,7 +154,8 @@ usage(void)
       "\t  [-c fifo|rr] [-A addr1[/addr2] [-W setup_ttl]\n"
       "\t  [--maxpps pps[,rtcp_pps]] [--maxpsize size[,rtcp_size]]\n"
       "\t  [--file_mode mode]\n"
-      "\trtpproxy -V\n");
+      "\t  [--record_callid_hash %s]\n"
+      "\trtpproxy -V\n", rtpp_record_callid_hash_usage);
 }
 
 static struct rtpp_cfg *_sig_cf;
@@ -268,6 +270,7 @@ ehandler(void)
 #define LOPT_MAXPPS   264
 #define LOPT_MAXPSIZE 265
 #define LOPT_FILE_MODE 266
+#define LOPT_RCID_HASH 267
 
 const static struct option longopts[] = {
     { "dso", required_argument, NULL, LOPT_DSO },
@@ -281,6 +284,7 @@ const static struct option longopts[] = {
     { "maxpps", required_argument, NULL, LOPT_MAXPPS },
     { "maxpsize", required_argument, NULL, LOPT_MAXPSIZE },
     { "file_mode", required_argument, NULL, LOPT_FILE_MODE },
+    { "record_callid_hash", required_argument, NULL, LOPT_RCID_HASH },
     { NULL,  0,                 NULL, 0 }
 };
 
@@ -536,6 +540,12 @@ init_config(struct rtpp_cfg *cfsp, int argc, const char * const *argv)
             default:
                 IC_ERRX(1, "%s: maxpsize argument is invalid", optarg);
             }
+            break;
+
+        case LOPT_RCID_HASH:
+            if (rtpp_record_callid_hash_parse(optarg,
+              &cfsp->record_callid_hash, &errmsg) != 0)
+                IC_ERRX(1, "%s: %s", optarg, errmsg);
             break;
 
         case 'c':

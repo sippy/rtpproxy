@@ -109,6 +109,9 @@ struct rtpp_cfg {
     int record_pcap;                /* Record in the PCAP format? */
     int record_all;                 /* Record everything */
     int file_mode;                  /* Recording and accounting creation mode */
+    int record_callid_hash;         /* How the Call-ID goes into recording
+                                       file names, RTPP_RCID_*, see
+                                       rtpp_record_util.h */
 
     int rrtcp;                      /* Whether or not to relay RTCP? */
     struct rtpp_log *glog;
