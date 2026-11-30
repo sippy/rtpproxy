@@ -38,6 +38,16 @@ socket rtpp_wildcard: udp: -d dbug -n %%NS_wildcard%% -T3 -W3 --dso %%DSO%% -> %
 
 .sleep: 4
 .foreach: MODE in fixed wildcard do finish.rptl
+
+# Long callee tags in extra sessions on the same daemons, after the final
+# statistics were taken so that they are not affected.
+.exec: awk 'BEGIN { for (i = 0; i < 512; i++) printf "A" }' -> LONG_TAG
+.foreach: MODE in fixed wildcard do long.rptl
+.wait: LREPLAY_fixed 30
+.wait: LREPLAY_wildcard 30
+# Let the sessions time out, so that their notifications are flushed.
+.sleep: 4
+.foreach: MODE in fixed wildcard do close.rptl
 .close: sink
 .exec: %%PYINT%% %%CHECK_RELAYED%% %%RECORD_DIR%%/%%ROOT_OUT%%.fixed.sink=from_tag_1.a.rtp %%PORT_U_fixed%% %%PCAP%% 24272
 .exec: %%PYINT%% %%CHECK_RELAYED%% %%RECORD_DIR%%/%%ROOT_OUT%%.wildcard.sink=from_tag_1.a.rtp %%PORT_U_wildcard%% %%PCAP%% 24272

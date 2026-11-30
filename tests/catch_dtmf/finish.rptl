@@ -8,7 +8,3 @@
 %%R%%: Gv ncmds_rcvd ncmds_succd ncmds_errs ncmds_repld
 .echo: OK: queried global stats
 
-.close: %%R%%
-.echo: OK: %%R%% has exited
-
-sink: D %%SINK_CID%% from_tag_1 -> str_compare(RES_OK)
