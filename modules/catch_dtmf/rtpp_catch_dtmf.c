@@ -247,10 +247,14 @@ rtpp_catch_dtmf_worker(const struct rtpp_wthrdata *wp)
         /* we received the end of the DTMF */
         /* all good - send the notification */
         eip->pending = 0;
-        rtpp_str_const_t notify_tag = {.s = buf};
-        notify_tag.len = snprintf(buf, RTPP_MAX_NOTIFY_BUF, "%.*s %c %u %u %d",
+        int tlen = snprintf(buf, RTPP_MAX_NOTIFY_BUF, "%.*s %c %u %u %d",
           FMTSTR(wip->rtdp->notify_tag), ei.digit, dtmf->volume, eip->duration,
           (wip->edata->side == RTPP_SSIDE_CALLER) ? 0 : 1);
+        if (tlen < 0)
+            goto skip;
+        if (tlen >= RTPP_MAX_NOTIFY_BUF)
+            tlen = RTPP_MAX_NOTIFY_BUF - 1;
+        rtpp_str_const_t notify_tag = {.s = buf, .len = tlen};
         CALL_METHOD(pvt->notifier, schedule, wip->rtdp->notify_target,
           rtpp_str_fix(&notify_tag), notyfy_type);
 
