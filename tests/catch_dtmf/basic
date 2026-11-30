@@ -67,3 +67,22 @@ do
     report "checking ${prefix}.rlog for \"${msg}\""
   done
 done
+
+# The long callee tags must be clamped to 511 bytes: expect exactly six such
+# notifications per mode plus the timeout one, comparing the whole log so
+# that extra or longer lines are caught. Sort to ignore interleaving.
+LC_ALL=C awk 'BEGIN {
+  n = split("fixedlong: wildcardlong:", pfx, " ")
+  for (m = 1; m <= n; m++) {
+    line = pfx[m]
+    while (length(line) < 511)
+      line = line "A"
+    for (i = 0; i < 6; i++)
+      print line
+    print pfx[m] "DTAG"
+  }
+}' | LC_ALL=C sort > "${OUT}.long.etlog"
+grep '^[a-z]*long:' "${OUT}.tlog" | LC_ALL=C sort > "${OUT}.long.tlog"
+report "collecting long tag notifications"
+${DIFF} "${OUT}.long.etlog" "${OUT}.long.tlog"
+report "checking clamped 511-byte notifications for fixed and wildcard modes"

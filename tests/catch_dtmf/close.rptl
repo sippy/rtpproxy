@@ -1,0 +1,7 @@
+# Close one setup and release its recorder session.
+.eval: rtpp_%%MODE%% -> R
+.eval: %%ROOT_OUT%%.%%MODE%%.sink -> SINK_CID
+.close: %%R%%
+.echo: OK: %%R%% has exited
+
+sink: D %%SINK_CID%% from_tag_1 -> str_compare(RES_OK)

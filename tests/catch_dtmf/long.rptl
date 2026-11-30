@@ -1,0 +1,9 @@
+# Replay into a session whose callee notification tag exceeds the notify
+# buffer. The "long" suffix keeps these lines apart from the regular ones.
+.eval: %%ROOT_OUT%%.%%MODE%%.long -> OUT
+.eval: rtpp_%%MODE%% -> R
+.eval: NS_%%MODE%% -> deref(NS)
+%%R%%: U %%CALLID%%_long 127.0.0.1 0 from_tag_1 %%NS%% %%MODE%%long:DTAG -> validate_port(LPORT_U)
+%%R%%: L %%CALLID%%_long 127.0.0.1 0 from_tag_1 to_tag_1 && M3:1 %%MODE%%long:%%LONG_TAG%% 101 H -> validate_port(LPORT_L)
+.exec: tcprewrite --portmap=24270:%%LPORT_U%%,24272:%%LPORT_L%% -i %%PCAP%% -o %%OUT%%.pcap
+.spawn: exec udpreplay %%OUT%%.pcap -> LREPLAY_%%MODE%%
