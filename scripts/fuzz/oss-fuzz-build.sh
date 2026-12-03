@@ -1,5 +1,11 @@
 #!/bin/sh
 
+# OSS-Fuzz can execute a temporary copy of this script from the repo root.
+if [ -r /etc/os-release ] && (. /etc/os-release; [ "${ID}:${VERSION_ID}" = ubuntu:24.04 ])
+then
+  exec bash ./scripts/fuzz/oss-fuzz-build-noble.sh "$@"
+fi
+
 set -e
 set -x
 set -o pipefail
