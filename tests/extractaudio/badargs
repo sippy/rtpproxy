@@ -52,3 +52,19 @@ ${EXTRACTAUDIO} ${rbase} ${rbase}.wav >/dev/null 2>&1
 test ${?} -eq 1
 report "extractaudio rejects a truncated PCAP record"
 rm -f ${rbase}.a.rtp ${rbase}.o.rtp ${rbase}.wav
+
+# Same for an adhoc recording that ends in the middle of a record header,
+# which a partial write() or a full disk leaves behind.
+rbase="badargs.adhoc"
+# 30-byte header: AF_INET, port, address, arrival time and plen = 65490
+# (host byte order, as the format stores it), then 65490 payload bytes and
+# a 16-byte tail, 65536 bytes in all
+printf '\002\000\023\210\177\000\000\001' > ${rbase}.a.rtp
+dd if=/dev/zero bs=20 count=1 >> ${rbase}.a.rtp 2>/dev/null
+printf '\322\377' >> ${rbase}.a.rtp
+dd if=/dev/zero bs=65506 count=1 >> ${rbase}.a.rtp 2>/dev/null
+cp ${rbase}.a.rtp ${rbase}.o.rtp
+${EXTRACTAUDIO} ${rbase} ${rbase}.wav >/dev/null 2>&1
+test ${?} -eq 1
+report "extractaudio rejects a truncated adhoc record"
+rm -f ${rbase}.a.rtp ${rbase}.o.rtp ${rbase}.wav

@@ -45,13 +45,20 @@ int
 eaud_adhoc_dissect(unsigned char *bp, size_t blen,
   struct adhoc_dissect  *adp)
 {
+    size_t rem;
     unsigned char *ep;
     struct pkt_hdr_adhoc *pkt;
 
     ep = bp + blen;
     for (adp->nextcp = bp; adp->nextcp < ep; adp->nextcp += pkt->plen) {
+        rem = ep - adp->nextcp;
+        if (rem < sizeof(*pkt)) {
+            warnx("input file truncated, %zu bytes are missing",
+              sizeof(*pkt) - rem);
+            return (ADH_DSCT_TRNK);
+        }
         pkt = (struct pkt_hdr_adhoc *)adp->nextcp;
-        adp->nextcp += sizeof(*pkt);
+        adp->nextcp = (unsigned char *)(pkt + 1);
         if (pkt->plen < sizeof(rtp_hdr_t))
             continue;
         if (adp->nextcp + pkt->plen > ep) {
