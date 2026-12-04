@@ -80,6 +80,7 @@
 #include "commands/rpcpv1_ul.h"
 #include "commands/rpcpv1_ul_subc.h"
 #include "commands/rpcpv1_record.h"
+#include "commands/rpcpv1_norecord.h"
 #include "rtpp_command_reply.h"
 #include "rtpp_command_stats.h"
 #include "rtpp_packetport.h"
@@ -872,8 +873,24 @@ rtpp_command_ul_handle_impl(const struct rtpp_cfg *cfsp,
         }
         if (cfsp->record_all != 0) {
             const struct record_opts ropts = {.record_single_file = RSF_MODE_DFLT(cfsp)};
-            handle_copy(cfsp, NULL, spa, 0, NULL, &ropts);
-            handle_copy(cfsp, NULL, spa, 1, NULL, &ropts);
+            /*
+             * Record both directions or none: do not let the other side
+             * start the recording on its own if this one has failed (in
+             * the single-file mode it would create the same file), and
+             * stop this one if the other side has failed (in the
+             * multi-file mode each side opens its own files).
+             */
+            int recording = 0;
+            if (handle_copy(cfsp, NULL, spa, 0, NULL, &ropts) == 0) {
+                if (handle_copy(cfsp, NULL, spa, 1, NULL, &ropts) == 0)
+                    recording = 1;
+                else
+                    handle_stop_record(cfsp, spa, 0);
+            }
+            if (!recording) {
+                RTPP_LOG(spa->log, RTPP_LOG_ERR,
+                  "can't start recording the session, not recording it");
+            }
         }
         /* Save ref, it will be decref'd by the command disposal code */
         RTPP_DBG_ASSERT(cmd->sp == NULL);
