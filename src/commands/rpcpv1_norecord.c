@@ -63,7 +63,7 @@ struct norecord_ematch_arg {
     const struct rtpp_cfg *cfsp;
 };
 
-static int
+int
 handle_stop_record(const struct rtpp_cfg *cfsp, struct rtpp_session *spa, int idx)
 {
 	if (spa->rtp->stream[idx]->rrc == NULL)

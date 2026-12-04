@@ -28,6 +28,8 @@
 
 struct rtpp_cfg;
 struct common_cmd_args;
+struct rtpp_session;
 
 int handle_norecord(const struct rtpp_cfg *, struct common_cmd_args *, int all);
+int handle_stop_record(const struct rtpp_cfg *, struct rtpp_session *, int idx);
 

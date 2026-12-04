@@ -11,5 +11,8 @@ disable_aslr "${@}"
 
 # Optional first argument selects the number of concurrent glitching jobs.
 # Startup deliberately ignores core-dump getrlimit/setrlimit failures.
-glitch_test recording/basic 20 recording.rlog "" 0 "${1:-50}"
+# The record-all sub-tests write the pcap header once per recorder, and the
+# first glitched write() at a call site proceeds normally, so that glitch
+# point (rtpp_record.c, header write) cannot fail them.
+glitch_test recording/basic 21 recording.rlog "" 0 "${1:-50}"
 report "glitching recording/basic"
