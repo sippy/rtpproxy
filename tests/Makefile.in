@@ -121,6 +121,7 @@ host_triplet = @host@
 @ENABLE_BASIC_TESTS_TRUE@	command_parser/address_binding \
 @ENABLE_BASIC_TESTS_TRUE@	command_parser/ul_subc \
 @ENABLE_BASIC_TESTS_TRUE@	forwarding/forwarding1 \
+@ENABLE_BASIC_TESTS_TRUE@	forwarding/relatch_nossrc \
 @ENABLE_BASIC_TESTS_TRUE@	session_timeouts/notify_tcp \
 @ENABLE_BASIC_TESTS_TRUE@	session_timeouts/notify_tcp_wild \
 @ENABLE_BASIC_TESTS_TRUE@	session_timeouts/notify_unix \
