@@ -122,7 +122,7 @@ do
   OBJS="${OBJS} ${obj}"
 done
 
-ALL="command_parser rtp_parser rtcp_parser rtp_session config_file"
+ALL="command_parser rtp_parser rtcp_parser rtp_session config_file command_stream"
 OBJS0="${OBJS}"
 for fz in ${ALL}
 do
@@ -171,6 +171,17 @@ then
      tests/libucl/libucl_test*.conf scripts/fuzz/config_fuzzer_seeds/*.conf \
      "${SEEDTMP}/"
   (cd "${SEEDTMP}" && zip -q -r "${OUT}/fuzz_config_file_seed_corpus.zip" .)
+  rm -rf "${SEEDTMP}"
+fi
+
+# fuzz_command_stream support: pack a seed corpus of newline-framed control
+# protocol streams (well-formed commands, partial framing, split lines,
+# CRLF, oversized lines) exercising the stream layer the other targets skip.
+if [ -e scripts/fuzz/gen_command_stream_seeds.py ]
+then
+  SEEDTMP="`mktemp -d ${OUT}/cmdstream_seed_corpus.XXXXXXXX`"
+  python3 scripts/fuzz/gen_command_stream_seeds.py "${SEEDTMP}"
+  (cd "${SEEDTMP}" && zip -q -r "${OUT}/fuzz_command_stream_seed_corpus.zip" .)
   rm -rf "${SEEDTMP}"
 fi
 
