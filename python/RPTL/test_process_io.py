@@ -4,6 +4,7 @@ import shlex
 import signal
 import sys
 import os
+import time
 from pathlib import Path
 from subprocess import Popen, DEVNULL, run
 import tempfile
@@ -95,6 +96,25 @@ class RtpProxyExitTests(unittest.TestCase):
             proc.kill()
         proc.wait()
 
+    @staticmethod
+    def wait_for(ready, timeout = 5):
+        deadline = time.monotonic() + timeout
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    def trapping_child(self, directory):
+        # A child with SIGTERM trapped, ready to be signalled: it announces
+        # readiness through a file so the handler is installed first.
+        ready = Path(directory) / 'ready'
+        with patch.dict(os.environ, CHILD_READY = str(ready)):
+            proc = self.child('import os, signal, time; '
+              'signal.signal(signal.SIGTERM, lambda *a: None); '
+              'open(os.environ["CHILD_READY"], "w").close(); '
+              'time.sleep(60)')
+        self.wait_for(ready)
+        self.assertTrue(ready.exists(), 'child failed to become ready')
+        return proc
+
     def client(self, cls, proc):
         client = cls.__new__(cls)
         client.proc = proc
@@ -135,6 +155,44 @@ class RtpProxyExitTests(unittest.TestCase):
               f'{proc.pid} {-signal.SIGKILL} {int(signal.SIGKILL)}\n')
             self.assertIsNone(client.proc)
 
+    def test_killing_signal_survives_escalation(self):
+        # The runner sent TERM, then escalated to KILL, and the reap reports
+        # death from the original TERM: a delayed reap of a zombie, for which
+        # sending the KILL still succeeded. Both outcomes of the escalation
+        # must read as intentional, i.e. rc equals the negated reported
+        # signal.
+        with tempfile.TemporaryDirectory() as directory:
+            status = Path(directory) / 'status'
+            proc = self.trapping_child(directory)
+            mp = ManagedProcess.from_proc('escalation', proc)
+            with patch.dict(os.environ, RPTL_EXIT_STATUS = str(status)):
+                mp.signal(signal.SIGTERM)
+                with mp._signal_lock:
+                    # The escalation: SIGKILL was sent to an already dead
+                    # child, so it was recorded, but the child died of the
+                    # original SIGTERM. The state is set by hand rather than
+                    # through signal(): a real SIGKILL would let the reaper
+                    # race the injected _got_exit below.
+                    mp.expected_signal = signal.SIGKILL
+                    mp.signals_sent.add(signal.SIGKILL)
+                mp._got_exit(-signal.SIGTERM)
+            self.assertEqual(status.read_text(),
+              f'{proc.pid} {-signal.SIGTERM} {int(signal.SIGTERM)}\n')
+
+    def test_external_kill_is_not_reported_as_intentional(self):
+        # The child dies of a SIGKILL the runner never sent. The last signal
+        # the runner sent is reported, so the harness check
+        # (rc < 0 and rc != -signal) still flags it.
+        with tempfile.TemporaryDirectory() as directory:
+            status = Path(directory) / 'status'
+            proc = self.trapping_child(directory)
+            mp = ManagedProcess.from_proc('external-kill', proc)
+            with patch.dict(os.environ, RPTL_EXIT_STATUS = str(status)):
+                mp.signal(signal.SIGTERM)
+                mp._got_exit(-signal.SIGKILL)
+            self.assertEqual(status.read_text(),
+              f'{proc.pid} {-signal.SIGKILL} {int(signal.SIGTERM)}\n')
+
 
 class ManagedInstanceTests(unittest.TestCase):
     def setUp(self):
@@ -149,6 +207,9 @@ if mode == 'crash':
     os.kill(os.getpid(), signal.SIGSEGV)
 elif mode == 'fail':
     raise SystemExit(7)
+elif mode == 'hang':
+    signal.signal(signal.SIGTERM, lambda *a: None)
+    time.sleep(60)
 else:
     time.sleep(60)
 ''')
@@ -164,7 +225,7 @@ else:
           '-s', str(script), '-D', f'RTPPROXY_BIN={self.proxy}'],
           cwd = self.root, env = dict(os.environ,
             PROXY_TEST_MODE = mode, RPTL_EXIT_STATUS = str(status)),
-          text = True, capture_output = True, timeout = 20)
+          text = True, capture_output = True, timeout = 30)
         statuses = [list(map(int, line.split()))
           for line in status.read_text().splitlines()]
         return result, statuses
@@ -203,6 +264,22 @@ else:
                   'rtpp: V\n.wait: rtpp 5\n', 'crash')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(statuses[0][1:], [-signal.SIGSEGV, 0])
+
+    def test_stopped_instance_is_killed_after_the_term_window(self):
+        # A live instance and a spawned process that ignore SIGTERM are
+        # collected on script failure: the runner waits out the TERM window,
+        # escalates to SIGKILL, and both forced terminations read as
+        # intentional.
+        for transport in ('stdio', 'udp'):
+            with self.subTest(transport = transport):
+                result, statuses = self.script(transport,
+                  '.spawn: trap : TERM; while :; do sleep 1; done -> HANG\n'
+                  'rtpp: V\n', 'hang')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(len(statuses), 2)
+                for entry in statuses:
+                    self.assertEqual(entry[1:],
+                      [-signal.SIGKILL, signal.SIGKILL])
 
 
 if __name__ == '__main__':

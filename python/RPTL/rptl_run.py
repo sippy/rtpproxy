@@ -146,7 +146,7 @@ class StdioRtpProxyClient(Rtp_proxy_client_stream):
                 except TimeoutExpired:
                     self.process.signal(signal.SIGTERM)
                     try:
-                        proc_rc = self.process.wait(timeout = 2.0)
+                        proc_rc = self.process.wait(timeout = 5.0)
                     except TimeoutExpired:
                         self.process.signal(signal.SIGKILL)
                         proc_rc = self.process.wait()
@@ -294,6 +294,7 @@ class ManagedProcess():
         self.returncode = None
         self.on_update = None
         self.expected_signal = 0
+        self.signals_sent = set()
         self._signal_lock = Lock()
         self.exit_error = None
         from process_io import process_io
@@ -309,10 +310,18 @@ class ManagedProcess():
         status_path = os.environ.get('RPTL_EXIT_STATUS')
         with self._signal_lock:
             expected_signal = self.expected_signal
+            sent_signals = set(self.signals_sent)
         if status_path is not None:
+            # A child killed by a signal the runner sent itself is reported
+            # with that signal, even when the exit is reaped after an
+            # escalation to a further signal. Otherwise the last signal sent
+            # by the runner is reported (zero if none), so a death from an
+            # external signal never reads as intentional.
+            reported = (-rc if rc < 0 and -rc in sent_signals
+              else expected_signal)
             try:
                 with open(status_path, 'a') as status:
-                    status.write(f'{self.pid} {rc} {int(expected_signal)}\n')
+                    status.write(f'{self.pid} {rc} {int(reported)}\n')
             except OSError as ex:
                 self.exit_error = ex
         self.returncode = rc
@@ -337,6 +346,11 @@ class ManagedProcess():
                 else:
                     self.proc.send_signal(signum)
                 self.expected_signal = signum
+                # send_signal may reap an already dead child without
+                # delivering the signal; recording the attempt keeps the
+                # intentional-termination rule sound for every death caused
+                # by the runner itself.
+                self.signals_sent.add(signum)
             except ProcessLookupError:
                 pass
 
@@ -349,7 +363,7 @@ class ManagedProcess():
 
     def stop(self):
         self.signal(signal.SIGTERM)
-        if not self._done.wait(2.0):
+        if not self._done.wait(5.0):
             self.signal(signal.SIGKILL)
             self._done.wait()
         self.wait()

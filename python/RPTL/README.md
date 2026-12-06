@@ -271,9 +271,14 @@ rtpp: V
 ```
 
 When `RPTL_EXIT_STATUS` names a file, each reaped child appends its PID,
-return code and last signal sent by the runner (zero if none). This includes
-children collected during failure cleanup. A test harness can use these
-statuses to distinguish unexpected signal exits from intentional termination.
+return code and a signal. If the child was killed by a signal the runner
+sent itself, that signal is reported, even when the exit is reaped after the
+runner already escalated to a further signal; otherwise the last signal sent
+by the runner is reported (zero if none). This includes children collected
+during failure cleanup. A test harness can use these statuses to distinguish
+unexpected signal exits from intentional termination: a signal exit (a
+negative return code) is intentional if and only if the return code equals
+the negation of the reported signal.
 
 Every spawned process must be collected with `.wait:`. Processes still
 running when the script ends, or when it fails, are terminated, and if the
