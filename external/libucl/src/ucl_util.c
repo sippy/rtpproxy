@@ -1725,6 +1725,23 @@ ucl_include_file(const unsigned char *data, size_t len,
 			memset(&globbuf, 0, sizeof(globbuf));
 			ucl_strlcpy(glob_pattern, (const char *) data,
 						(len + 1 < sizeof(glob_pattern) ? len + 1 : sizeof(glob_pattern)));
+			/*
+			 * glibc glob() releases up through 2.42 expand a
+			 * trailing-slash pattern with one self-recursion per
+			 * trailing slash, so a crafted include pattern like a
+			 * wildcard plus 5k trailing slashes overflows the
+			 * stack (ClusterFuzz rtpproxy fuzz_config_file,
+			 * 2026-12).  Collapse consecutive trailing slashes
+			 * the way upstream glibc now does; a single trailing
+			 * slash is harmless.
+			 */
+			{
+				size_t plen = strlen(glob_pattern);
+
+				while (plen > 2 && glob_pattern[plen - 1] == '/' &&
+					   glob_pattern[plen - 2] == '/')
+					glob_pattern[--plen] = '\0';
+			}
 			if (glob(glob_pattern, 0, NULL, &globbuf) != 0) {
 				return (!params->must_exist || false);
 			}
