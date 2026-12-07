@@ -398,7 +398,7 @@ jobs:
         delay=5
         for attempt in 1 2 3 4 5; do
           if gh api --paginate --slurp \
-            "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?filter=latest&per_page=100" \
+            "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?filter=latest&per_page=25" \
             > "${RUNNER_TEMP}/test-jobs.json"
           then
             break
