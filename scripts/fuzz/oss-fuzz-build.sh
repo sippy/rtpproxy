@@ -1,5 +1,15 @@
 #!/bin/sh
 
+# The build below is the legacy body that the google/oss-fuzz wrapper
+# (projects/rtpproxy/build.sh) patches in a /tmp copy: its inline python
+# patcher asserts exact text in this file and would fail otherwise.
+# Execution is redirected to oss-fuzz-buildNG.sh before any of it runs,
+# so the body is dead code kept only for patcher compatibility until the
+# open cleanup PR on the oss-fuzz side lands; then it can be deleted.
+exec bash ./scripts/fuzz/oss-fuzz-buildNG.sh "$@"
+
+#!/bin/sh
+
 # OSS-Fuzz can execute a temporary copy of this script from the repo root.
 if [ -r /etc/os-release ] && (. /etc/os-release; [ "${ID}:${VERSION_ID}" = ubuntu:24.04 ])
 then
