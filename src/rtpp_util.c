@@ -303,7 +303,7 @@ url_unquote2(const char *ibuf, char *obuf, int len)
     for (cp = (const unsigned char *)ibuf; cp < endp; cp++, ocp++) {
         switch (cp[0]) {
         case '%':
-            if (cp + 2 > endp)
+            if (cp + 2 >= endp)
                 return (-1);
             if (cp[1] > 127 || cp[2] > 127 ||
               hex2char[cp[1]] == -1 || hex2char[cp[2]] == -1)
