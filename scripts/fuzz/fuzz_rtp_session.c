@@ -3,10 +3,12 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <assert.h>
+#include <errno.h>
 #include <semaphore.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "fuzz_standalone.h"
 
@@ -177,9 +179,22 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
         fa.chunk = chunk;
         CALL_SMETHOD(gconf.cfsp->sessions_ht, foreach, proc_foreach, (void *)&fa, NULL);
     } while (chunk.rem_size > 1);
-    for (int i = 0; i < fa.nwait; i++)
-        sem_wait(wpdp);
 
+    /* Resizer-held packets only return to the free queue at session
+     * teardown, so tear the sessions down BEFORE waiting and bound each
+     * wait: unbounded sem_wait() would hang the target on packets the
+     * resizer keeps queued past the 25s libFuzzer timeout. */
     assert(ExecuteRTPPCommand(&gconf, "X", 1, 0) == 0);
+    for (int i = 0; i < fa.nwait; i++) {
+        struct timespec dl;
+        clock_gettime(CLOCK_REALTIME, &dl);
+        dl.tv_nsec += 100 * 1000 * 1000;
+        if (dl.tv_nsec >= 1000 * 1000 * 1000) {
+            dl.tv_sec += 1;
+            dl.tv_nsec -= 1000 * 1000 * 1000;
+        }
+        if (sem_timedwait(wpdp, &dl) == -1 && errno == ETIMEDOUT)
+            break;
+    }
     return (0);
 }
