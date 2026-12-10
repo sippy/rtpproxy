@@ -593,7 +593,7 @@ static void
 rtpp_record_write_locked(struct rtpp_record_channel *rrc, const struct pkt_proc_ctx *pktxp)
 {
     struct iovec v[2];
-    int rval, hdr_size;
+    int rval, hdr_size, face;
     prepare_pkt_hdr_t prepare_pkt_hdr;
     const char *proto;
     struct sockaddr_storage daddr;
@@ -621,6 +621,8 @@ rtpp_record_write_locked(struct rtpp_record_channel *rrc, const struct pkt_proc_
         rrc->epoch = packet->rtime;
     }
 
+    face = (rrc->record_single_file == 0) ? 0 : (stp->pipe_type != PIPE_RTP);
+
     switch (rrc->mode) {
     case MODE_REMOTE_RTP:
         send(rrc->fd, packet->data.buf, packet->size, 0);
@@ -632,7 +634,16 @@ rtpp_record_write_locked(struct rtpp_record_channel *rrc, const struct pkt_proc_
         break;
 
     case MODE_LOCAL_PCAP:
-        hdr_size = get_hdr_size(sstosa(&packet->raddr));
+        /*
+         * prepare_pkt_hdr_pcap() lays the header out according to the family
+         * of the address it synthesizes the packet from, which for face != 0
+         * is the local address of the outbound stream, not the address the
+         * packet has been received from. In the bridging mode those two can
+         * belong to different families, so size the header off the very same
+         * address.
+         */
+        hdr_size = get_hdr_size((face == 0) ? sstosa(&packet->raddr) :
+          stp->laddr->addr);
         prepare_pkt_hdr = &prepare_pkt_hdr_pcap;
         break;
 
@@ -651,7 +662,7 @@ rtpp_record_write_locked(struct rtpp_record_channel *rrc, const struct pkt_proc_
       .ldaddr = stp->laddr->addr,
       .ldport = stp->port,
       .daddr = sstosa(&daddr),
-      .face = (rrc->record_single_file == 0) ? 0 : (stp->pipe_type != PIPE_RTP),
+      .face = face,
       .atime_wall = ARRIVAL_TIME(rrc, packet)
     };
 
