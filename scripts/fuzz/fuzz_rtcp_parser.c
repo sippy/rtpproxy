@@ -12,21 +12,12 @@
 #include "rtcp2json.h"
 
 #include "fuzz_standalone.h"
-
-static const struct rtpp_minfo_fset minfo_fset = {
-    ._malloc = &malloc,
-    ._realloc = &realloc,
-    ._free  = &free
-};
+#include "rfz_utils.h"
 
 __attribute__((constructor)) void
 fuzz_rtcp_parser_init()
 {
-    const struct rtpp_minfo *mip;
-
-    mip = rtpp_static_modules_lookup("acct_rtcp_hep");
-    assert(mip != NULL);
-    *mip->fn = minfo_fset;
+    rfz_init_static_module_fset("acct_rtcp_hep");
 }
 
 int

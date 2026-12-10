@@ -92,8 +92,7 @@ e0:
 }
 
 struct foreach_args {
-    const char *data;
-    size_t size;
+    struct rfz_chunk chunk;
     struct rtpp_proc_rstats *rsp;
     int nwait;
 };
@@ -119,18 +118,16 @@ proc_foreach(void *dp, void *ap)
     sp = (const struct rtpp_session *)dp;
 
     for (int i=0; i < 2; i++) {
-        struct sockaddr *rap;
-        struct rtp_packet *pktp = rtp_packet_alloc();
+        struct rtp_packet *pktp;
+        void *olddata;
+        struct rtpp_stream *istp, *ostp;
+
+        pktp = rfz_rpkt_from_chunk(&fap->chunk);
         assert (pktp != NULL);
-        void *olddata = CALL_SMETHOD(pktp->rcnt, getdata);
+        olddata = CALL_SMETHOD(pktp->rcnt, getdata);
         RTPP_OBJ_DTOR_ATTACH_s(pktp, wpd_f, olddata);
-        rap = sstosa(&pktp->raddr);
-        memcpy(rap, fap->data, sizeof(struct sockaddr_in));
-        rap->sa_family = AF_INET;
-        pktp->size = fap->size - sizeof(struct sockaddr_in);
-        memcpy(pktp->data.buf, fap->data + sizeof(struct sockaddr_in), pktp->size);
-        struct rtpp_stream *istp = sp->rtp->stream[i],
-                           *ostp = sp->rtp->stream[i ^ 1];
+        istp = sp->rtp->stream[i];
+        ostp = sp->rtp->stream[i ^ 1];
         struct pkt_proc_ctx pktx = {.strmp_in = istp,
                                     .strmp_out = ostp,
                                     .rsp = fap->rsp,
@@ -177,8 +174,7 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
             break;
         if (chunk.size > sizeof(struct sockaddr_in) + MAX_RPKT_LEN)
             break;
-        fa.data = chunk.data;
-        fa.size = chunk.size;
+        fa.chunk = chunk;
         CALL_SMETHOD(gconf.cfsp->sessions_ht, foreach, proc_foreach, (void *)&fa, NULL);
     } while (chunk.rem_size > 1);
     for (int i = 0; i < fa.nwait; i++)

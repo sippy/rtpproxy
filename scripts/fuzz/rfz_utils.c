@@ -1,3 +1,4 @@
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <assert.h>
 #include <fcntl.h>
@@ -21,13 +22,20 @@
 #include "rtpp_proc_async.h"
 #include "rtpp_hash_table.h"
 #include "rtpp_weakref.h"
+#include "rtpp_network.h"
+#include "rtpp_module.h"
+#include "rtpp_module_if_static.h"
+#include "rtpp_mallocs.h"
 #include "rtpp_sessinfo.h"
 #include "rtpp_stats.h"
 #include "rtpp_time.h"
+#include "rtp.h"
+#include "rtp_packet.h"
 #include "rtpp_util.h"
 
 #include "librtpproxy.h"
 
+#include "rfz_chunk.h"
 #include "rfz_utils.h"
 
 #define howmany(x, y) (sizeof(x) / sizeof(y))
@@ -156,4 +164,44 @@ e1:
     cleanupHandler();
 e0:
     return (-1);
+}
+
+void
+rfz_init_static_module_fset(const char *modname)
+{
+    static const struct rtpp_minfo_fset fset = {
+        ._malloc  = &malloc,
+        ._zmalloc = &rtpp_zmalloc,
+        ._free    = &free,
+        ._realloc = &realloc,
+        ._strdup  = &strdup,
+    };
+    const struct rtpp_minfo *mip;
+
+    mip = rtpp_static_modules_lookup(modname);
+    assert(mip != NULL);
+    assert(mip->fn != NULL);
+    if (mip->fn->_malloc == NULL)
+        memcpy(mip->fn, &fset, sizeof(struct rtpp_minfo_fset));
+}
+
+struct rtp_packet *
+rfz_rpkt_from_chunk(const struct rfz_chunk *chunk)
+{
+    struct rtp_packet *pktp;
+    struct sockaddr *rap;
+
+    if (chunk->size < sizeof(struct sockaddr_in))
+        return (NULL);
+    if (chunk->size > sizeof(struct sockaddr_in) + MAX_RPKT_LEN)
+        return (NULL);
+    pktp = rtp_packet_alloc();
+    assert(pktp != NULL);
+    rap = sstosa(&pktp->raddr);
+    memcpy(rap, chunk->data, sizeof(struct sockaddr_in));
+    rap->sa_family = AF_INET;
+    pktp->size = chunk->size - sizeof(struct sockaddr_in);
+    memcpy(pktp->data.buf, chunk->data + sizeof(struct sockaddr_in),
+      pktp->size);
+    return (pktp);
 }
