@@ -182,34 +182,54 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
     int minchunk_s = sizeof(struct sockaddr_in) + 1;
     do {
         chunk = rfz_get_chunk(chunk.rem_data, chunk.rem_size);
+        if (chunk.size < 2)
+            break;
+        if (chunk.data[0] == 0) {
+            /*
+             * Command chunks have their own bounds: anything from a
+             * single character ("X") up to RTPP_CMD_BUFLEN - 1 bytes is
+             * a meaningful command. The media minimum (17) must not
+             * apply here, or every command shorter than 16 characters
+             * would truncate the stream.
+             */
+            if (chunk.size > 1 + RTPP_CMD_BUFLEN)
+                break;
+            ExecuteRTPPCommand(&gconf, chunk.data + 1, chunk.size - 1, 0);
+            continue;
+        }
         if (chunk.size < minchunk_s)
             break;
         if (chunk.size > minchunk_s + MAX_RPKT_LEN)
             break;
-        if (chunk.data[0] == 0) {
-            ExecuteRTPPCommand(&gconf, chunk.data + 1, chunk.size - 1, 0);
-            continue;
-        }
         fa.chunk.data = chunk.data + 1;
         fa.chunk.size = chunk.size - 1;
         CALL_SMETHOD(gconf.cfsp->sessions_ht, foreach, proc_foreach, (void *)&fa, NULL);
     } while (chunk.rem_size > 1);
 
-    /* Resizer-held packets only return to the free queue at session
-     * teardown, so tear the sessions down BEFORE waiting and bound each
-     * wait: unbounded sem_wait() would hang the target on packets the
-     * resizer keeps queued past the 25s libFuzzer timeout. */
+    /* Every injected packet's dtor posts wi_proc_done, and "X" destroys
+     * all sessions (releasing even resizer-queued packets), so by the
+     * time X returns every packet must already be released. A timeout
+     * here means a packet was never freed: a leak or a path that
+     * consumes packets without releasing them, so this is a fuzzer
+     * failure, not a condition to skip. The bound is one deadline for
+     * the whole batch: measured post-X release time is 0 ms across the
+     * corpus in plain builds (releases happen inside the synchronous X
+     * teardown), so 5 s leaves ~500x headroom for sanitizer slowdown,
+     * well under the 25 s libFuzzer timeout. */
     assert(ExecuteRTPPCommand(&gconf, "X", 1, 0) == 0);
-    for (int i = 0; i < fa.nwait; i++) {
-        struct timespec dl;
-        clock_gettime(CLOCK_REALTIME, &dl);
-        dl.tv_nsec += 100 * 1000 * 1000;
-        if (dl.tv_nsec >= 1000 * 1000 * 1000) {
-            dl.tv_sec += 1;
-            dl.tv_nsec -= 1000 * 1000 * 1000;
+    if (fa.nwait > 0) {
+        struct timespec deadline;
+        clock_gettime(CLOCK_REALTIME, &deadline);
+        deadline.tv_sec += 5;
+        for (int i = 0; i < fa.nwait; i++) {
+            if (sem_timedwait(wpdp, &deadline) == -1 && errno == ETIMEDOUT) {
+                fprintf(stderr,
+                  "fuzz_rtp_session: only %d of %d injected packets "
+                  "released within 5s after session teardown; packet "
+                  "leak or un-freed consumption path\n", i, fa.nwait);
+                abort();
+            }
         }
-        if (sem_timedwait(wpdp, &dl) == -1 && errno == ETIMEDOUT)
-            break;
     }
     return (0);
 }
