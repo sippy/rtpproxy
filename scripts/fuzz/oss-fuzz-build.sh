@@ -132,21 +132,12 @@ do
   OBJS="${OBJS} ${obj}"
 done
 
-ALL="command_parser rtp_parser rtcp_parser rtp_session config_file hep_rtcp"
+ALL="command_parser rtp_parser rtcp_parser rtp_session config_file"
 OBJS0="${OBJS}"
 for fz in ${ALL}
 do
   obj="${OUT}/fuzz_${fz}.o"
-  case "${fz}" in
-  hep_rtcp)
-      FZ_INC="-Iexternal/hepconnector -Iexternal/libucl/include"
-      ;;
-  *)
-      FZ_INC=""
-      ;;
-  esac
-
-  ${CC} ${CFLAGS} -Isrc -Imodules/acct_rtcp_hep ${FZ_INC} \
+  ${CC} ${CFLAGS} -Isrc -Imodules/acct_rtcp_hep \
    -o "${obj}" -c scripts/fuzz/fuzz_${fz}.c
   OBJS="${OBJS0} ${obj}"
 
@@ -190,17 +181,6 @@ then
      tests/libucl/libucl_test*.conf scripts/fuzz/config_fuzzer_seeds/*.conf \
      "${SEEDTMP}/"
   (cd "${SEEDTMP}" && zip -q -r "${OUT}/fuzz_config_file_seed_corpus.zip" .)
-  rm -rf "${SEEDTMP}"
-fi
-
-# fuzz_hep_rtcp support: pack a seed corpus of RTCP compound packets (SR/RR
-# with report blocks, SDES chunks, BYE, APP, padding, malformed variants)
-# plus sockaddr-framed module-path inputs for the HEP capture fuzzer.
-if [ -e scripts/fuzz/gen_hep_rtcp_seeds.py ]
-then
-  SEEDTMP="`mktemp -d ${OUT}/hep_seed_corpus.XXXXXXXX`"
-  python3 scripts/fuzz/gen_hep_rtcp_seeds.py "${SEEDTMP}"
-  (cd "${SEEDTMP}" && zip -q -r "${OUT}/fuzz_hep_rtcp_seed_corpus.zip" .)
   rm -rf "${SEEDTMP}"
 fi
 

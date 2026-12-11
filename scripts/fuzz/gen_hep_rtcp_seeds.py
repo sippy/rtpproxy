@@ -2,29 +2,21 @@
 """
 Seed corpus generator for fuzz_hep_rtcp.
 
-Two input families (see fuzz_hep_rtcp.c):
-  op bit1 = 0: the remainder is fed straight to rtcp2json() -- seeds here are
-  raw RTCP compound packets (SR/RR/SDES/BYE/APP, padding, malformed counts).
-  op bit1 = 1: rfz_get_chunk() chunks of [16-byte sockaddr_in][RTCP bytes]
-  driven through the module aapi hook (rtcp2json + HEP3 encode + send).
+Layout (see fuzz_hep_rtcp.c): one op byte (bit 0 = reseed) followed by
+rfz_get_chunk() chunks of [16-byte sockaddr_in][RTCP bytes]; each RTCP
+payload is run through rtcp2json() and the result is encapsulated as a
+HEP3 frame and sent to the loopback capture endpoint.
+
+The packet builders below are RTCP-specific; chunk()/addr() come from
+gen_common (gen_common.addr() has the correct sockaddr_in layout: family,
+port, ip).
 """
 import os
 import struct
 import sys
 
-
-def chunk(payload: bytes) -> bytes:
-    n = len(payload) - 1
-    parts = []
-    while n >= 255:
-        parts.append(255)
-        n -= 255
-    parts.append(n)
-    return bytes(parts) + payload
-
-
-def addr(port: int = 1234, ip: bytes = b"\x01\x02\x03\x04") -> bytes:
-    return ip + struct.pack(">H", port) + b"\x00" * 10
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gen_common import chunk, addr
 
 
 def rtcp(pt: int, body: bytes, rc: int = 0, ver: int = 2, pad: bool = False) -> bytes:
@@ -69,10 +61,20 @@ def app(name=b"FUZZ", data=b"\x41" * 32, ssrc=0x55556666):
 
 
 def pad_packet(inner: bytes) -> bytes:
+    # Padding block with a count octet; the octet count is deliberately
+    # inconsistent so that both well-formed and malformed padding reach
+    # the RTCP -> JSON path.
     pl = len(inner) + ((4 - (len(inner) % 4)) % 4) + 8
     pkt = inner + b"\x00" * 8
     pkt += bytes([pl])
     return pkt
+
+
+def seed(*packets, reseed=False):
+    data = bytes([0x01 if reseed else 0x00])
+    for p in packets:
+        data += chunk(addr() + p)
+    return data
 
 
 def main():
@@ -83,32 +85,23 @@ def main():
         with open(os.path.join(outdir, name), "wb") as f:
             f.write(blob)
 
-    # -- rtcp2json direct family (op bit1 = 0)
-    put("json_sr", bytes([0x00]) + sr(nreports=0))
-    put("json_sr_reports", bytes([0x00]) + sr(nreports=5))
-    put("json_rr", bytes([0x00]) + rr(nreports=1))
-    put("json_sdes", bytes([0x00]) + sdes())
-    put("json_bye", bytes([0x00]) + bye())
-    put("json_app", bytes([0x00]) + app())
-    put("json_compound", bytes([0x00]) + sr() + sdes() + bye())
-    put("json_padded", bytes([0x00]) + pad_packet(sr()))
-    put("json_badver", bytes([0x00]) + rtcp(200, b"\x00" * 8, ver=1))
-    put("json_bigcount", bytes([0x00]) + rtcp(200, b"\x00" * 120, rc=31))
-    put("json_truncated", bytes([0x00]) + sr()[:9])
-    put("json_xl_len", bytes([0x00]) + struct.pack(">BBH", 0x80, 200, 0xFFFF) + b"\x00" * 16)
-
-    # -- module aapi family (op bit1 = 1)
-    def aapi(*packets):
-        data = bytes([0x02])
-        for p in packets:
-            data += chunk(addr() + p)
-        return data
-
-    put("aapi_compound", aapi(sr(), sdes(), bye()))
-    put("aapi_reports", aapi(sr(nreports=31), rr(nreports=31)))
-    put("aapi_mixed", aapi(rtcp(200, b"\x00" * 8), rtcp(250, b"\x00" * 4),
-                           rtcp(201, b"\x00" * 8, rc=2)))
-    put("aapi_padded", aapi(pad_packet(sdes())))
+    put("hep_compound", seed(sr(), sdes(), bye()))
+    put("hep_sr_reports", seed(sr(nreports=31), rr(nreports=31)))
+    put("hep_rr", seed(rr(nreports=1)))
+    put("hep_sdes", seed(sdes()))
+    put("hep_bye", seed(bye()))
+    put("hep_app", seed(app()))
+    put("hep_mixed", seed(rtcp(200, b"\x00" * 8), rtcp(250, b"\x00" * 4),
+                          rtcp(201, b"\x00" * 8, rc=2)))
+    put("hep_padded", seed(pad_packet(sdes())))
+    put("hep_badver", seed(rtcp(200, b"\x00" * 8, ver=1)))
+    put("hep_bigcount", seed(rtcp(200, b"\x00" * 120, rc=31)))
+    put("hep_truncated", seed(sr()[:9]))
+    put("hep_xl_len", seed(struct.pack(">BBH", 0x80, 200, 0xFFFF) + b"\x00" * 16))
+    put("hep_addr_only", seed(b""))
+    put("hep_reseed_compound", seed(sr(), bye(), reseed=True))
+    put("hep_reseed_malformed", seed(rtcp(200, b"\x00" * 8, ver=1), reseed=True))
+    put("hep_trailing", seed(sr())[:-1])
 
     print(f"wrote seeds to {outdir}")
 
