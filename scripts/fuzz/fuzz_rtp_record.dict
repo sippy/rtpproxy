@@ -1,5 +1,7 @@
+# Tokens not covered by fuzz_rtp_session.dict: the recording-name field of
+# the record fuzzer (path-shaped and "udp:"-prefixed names, suffixes) and
+# the session identifiers the harness provisions.
 "udp:"
-"127.0.0.1"
 "../"
 "/"
 "rec"
@@ -8,9 +10,5 @@
 ".pcap"
 "callid_1"
 "from_tag_1"
-header_vpxt="\\x80"
 header_m="\\x81"
-pt_pcmu="\\x00"
-rtcp_sr="\\x80\\xc8"
-"\\x04\\xd2"
-"\\x01\\x02\\x03\\x04"
+rtcp_sr_hdr="\\x80\\xc8"
