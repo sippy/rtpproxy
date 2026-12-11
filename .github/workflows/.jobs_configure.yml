@@ -60,10 +60,30 @@ jobs:
 
     - name: Check disabled actions
       id: check_status
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
       run: |
         set -x
         DIS_FILE=".github/workflows.cfg"
         grep -v '#' ${DIS_FILE} >> $GITHUB_OUTPUT
+        # Narrow jobs: a PR that only touches scripts/fuzz/ runs the lean
+        # build (to catch any breakage) and the fuzzing job, nothing else.
+        # Later values of the same key in $GITHUB_OUTPUT override earlier ones.
+        if [ "${EVENT_NAME}" = "pull_request" ]
+        then
+          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          changed=$(git diff --name-only "${BASE_SHA}" HEAD)
+          other=$(printf '%s\n' "${changed}" | grep -v '^scripts/fuzz/' || true)
+          if [ -n "${changed}" ] && [ -z "${other}" ]
+          then
+            echo "Only scripts/fuzz/ changed: running MinBuild and Fuzzing only"
+            for j in Docker FullBuild FuncTest Glitch BuildPackages
+            do
+              echo "do_${j}=false" >> $GITHUB_OUTPUT
+            done
+          fi
+        fi
 
     - name: Load build matrices
       id: matrix
