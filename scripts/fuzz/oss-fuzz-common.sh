@@ -158,7 +158,11 @@ rtp_parser
 rtcp_parser
 rtp_session
 config_file
+hep_rtcp
 "
+# fuzz_hep_rtcp drives the HEP frame builder/sender from external/hepconnector
+# and the RTCP -> JSON converter, which parses with libucl.
+FUZZ_INC_hep_rtcp="-Iexternal/hepconnector -Iexternal/libucl/include"
 OBJS0="${OBJS}"
 # Per-fuzzer extra include paths: set FUZZ_INC_<fuzzer> (e.g.
 # FUZZ_INC_hep_rtcp="-Iexternal/hepconnector -Iexternal/libucl/include")
@@ -213,6 +217,14 @@ then
      "${SEEDTMP}/"
   (cd "${SEEDTMP}" && zip -q -r "${OUT}/fuzz_config_file_seed_corpus.zip" .)
   rm -rf "${SEEDTMP}"
+fi
+
+# fuzz_hep_rtcp support: pack a seed corpus of RTCP packets (SR/RR/SDES/BYE/
+# APP, padding, malformed variants) framed as [sockaddr_in][payload] chunks
+# for the HEP capture fuzzer.
+if [ -e scripts/fuzz/gen_hep_rtcp_seeds.py ]
+then
+  pack_seed_corpus hep_rtcp scripts/fuzz/gen_hep_rtcp_seeds.py
 fi
 
 if [ "${OUT}" != "." ]

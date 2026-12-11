@@ -1,0 +1,17 @@
+op_none="\x00"
+op_reseed="\x01"
+# RTCP compound packet starts (v=2, P=0, RC=0): SR/RR/SDES/BYE/APP
+rtcp_sr="\x80\xc8"
+rtcp_rr="\x80\xc9"
+rtcp_sdes="\x80\xca"
+rtcp_bye="\x80\xcb"
+rtcp_app="\x80\xcc"
+# version-1 (VAT-era) header: rejected by rtcp2json
+rtcp_badver="\x40\xc8"
+ssrc="\xde\xad\xbe\xef"
+loopback="\x7f\x00\x00\x01"
+port_1234="\x00\x00\x04\xd2"
+callid_1="callid_1"
+cname="rtpproxy-fuzz"
+app_name="FUZZ"
+bye_reason="bye"
