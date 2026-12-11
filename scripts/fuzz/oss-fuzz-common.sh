@@ -215,6 +215,13 @@ then
   rm -rf "${SEEDTMP}"
 fi
 
+# fuzz_rtp_session support: pack a seed corpus of structurally valid RTP
+# streams (valid headers, NAT source-address changes, sequence/timestamp
+# anomalies including wraparound, padding/CSRC variants) so the relay,
+# analyzer and resizer logic is reachable from the first fuzzing iteration
+# instead of staying behind RTP header validation.
+pack_seed_corpus rtp_session scripts/fuzz/gen_rtp_session_seeds.py
+
 if [ "${OUT}" != "." ]
 then
   cp -Rp ${OUT} build-out

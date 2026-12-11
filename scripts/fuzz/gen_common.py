@@ -47,6 +47,24 @@ def _chunk_decode(data: bytes) -> tuple:
     return (data[i:i + csize], data[i + csize:])
 
 
+# Chunk types for the rtp_session fuzzer stream (see the chunk loop in
+# scripts/fuzz/fuzz_rtp_session.c): type 0 carries an rtpp control command
+# string run via ExecuteRTPPCommand(); any nonzero type carries a 16-byte
+# sockaddr_in source address followed by raw RTP packet bytes.
+SESS_CMD = 0
+SESS_RTP = 1
+
+
+def session_chunk(kind: int, payload: bytes) -> bytes:
+    """
+    Frame one rtp_session fuzzer chunk: a type byte followed by the
+    chunk payload (command string, or sockaddr_in + RTP bytes).
+    """
+    if not 0 <= kind <= 255:
+        raise ValueError(f"chunk type {kind} out of range")
+    return chunk(bytes([kind]) + payload)
+
+
 def addr(port: int = 1234, ip: bytes = b"\x01\x02\x03\x04") -> bytes:
     """
     The 16-byte struct sockaddr_in layout the session harness expects:
@@ -61,15 +79,17 @@ def rtp(seq: int, ts: int, ssrc: int, pt: int = 0, marker: int = 0,
         csrc_count: int = 0, padding: int = 0,
         payload: bytes = b"\x00" * 160) -> bytes:
     """
-    Simple RTP version-2 packet: 12-byte header (plus CSRC list and a
-    4-byte padding block when padding=1) followed by the payload.
+    Simple RTP version-2 packet: 12-byte header (plus CSRC list), the
+    payload, and a 4-byte padding block when padding=1. The parser reads
+    the padding size from the final packet byte (RFC 3550), so the block
+    must trail the payload.
     """
     b0 = 0x80 | ((1 if padding else 0) << 5) | (csrc_count & 0x0F)
     b1 = ((1 if marker else 0) << 7) | (pt & 0x7F)
     hdr = struct.pack(">BBHII", b0, b1, seq & 0xFFFF, ts & 0xFFFFFFFF, ssrc)
     hdr += b"\x00" * 4 * csrc_count
     if padding:
-        hdr += b"\x00" * 4 + bytes([4])
+        payload = payload + b"\x00" * 4 + bytes([4])
     return hdr + payload
 
 
@@ -103,6 +123,15 @@ def selftest() -> None:
     assert (b0, b1, seq, ts, ssrc) == (0x82, 0x88, 0x1234, 0xAABBCCDD,
                                        0xDEADBEEF)
     assert len(hp) == 12 + 8 + 160
+
+    # The padding size lives in the final packet byte.
+    pp = rtp(0, 0, 0, padding=1, payload=b"x" * 8)
+    assert pp[-1] == 4 and pp[-5:-1] == b"\x00" * 4 and pp[-6:-5] == b"x"
+
+    # session_chunk() keeps the type byte in front of the payload.
+    sc = session_chunk(SESS_CMD, b"D 1 1")
+    got, rem = _chunk_decode(sc)
+    assert got == bytes([SESS_CMD]) + b"D 1 1" and rem == b""
 
     print("gen_common.py self-test: OK")
 
