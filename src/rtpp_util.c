@@ -72,7 +72,7 @@ seedrandom(void)
     }
 
     gettimeofday(&tv, NULL);
-    srandom((unsigned int)(getpid() << 14) ^ tv.tv_sec ^ tv.tv_usec ^ junk);
+    srandom(((unsigned int)getpid() << 14) ^ tv.tv_sec ^ tv.tv_usec ^ junk);
 #else
     srandom(42);
 #endif
