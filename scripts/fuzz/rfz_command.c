@@ -53,3 +53,21 @@ ExecuteRTPPCommand(struct rtpp_conf *gcp, const char *data, size_t size, int deb
     RTPP_OBJ_DECREF(cmd);
     return (rval);
 }
+
+int
+ExecuteRTPPCommandFramed(struct rtpp_conf *gcp, struct rtpp_command *cmd,
+  struct sockaddr *laddr)
+{
+    const void *tp = cmd->reply;
+    const void *trp = cmd->reply->rcnt;
+    int rval = -1;
+
+    assert(cmd->reply != NULL);
+    cmd->laddr = laddr;
+    rval = handle_command(gcp->cfsp, cmd);
+    assert(tp == cmd->reply);
+    assert(trp == cmd->reply->rcnt);
+    assert(CALL_SMETHOD(cmd->reply->rcnt, peek) == 1);
+    RTPP_OBJ_DECREF(cmd);
+    return (rval);
+}

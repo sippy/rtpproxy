@@ -158,6 +158,7 @@ rtp_parser
 rtcp_parser
 rtp_session
 config_file
+command_stream
 "
 OBJS0="${OBJS}"
 # Per-fuzzer extra include paths: set FUZZ_INC_<fuzzer> (e.g.
@@ -192,6 +193,22 @@ do
     fi
   done
 done
+
+# fuzz_command_stream shares its command vocabulary with
+# fuzz_command_parser; libFuzzer dicts cannot reference other files, so
+# compose the shipped dict from the parser's dict plus the
+# stream-specific framing tokens kept in the repo.
+if [ -e scripts/fuzz/fuzz_command_stream.dict ]
+then
+  cat scripts/fuzz/fuzz_command_parser.dict scripts/fuzz/fuzz_command_stream.dict > \
+    "${OUT}/fuzz_command_stream.dict"
+fi
+
+# fuzz_command_stream support: pack a seed corpus of newline-framed
+# control protocol streams (well-formed commands, partial framing, lines
+# split across 8KB inbuf reads, CRLF, oversized lines) exercising the
+# stream layer the command_parser target skips.
+pack_seed_corpus command_stream scripts/fuzz/gen_command_stream_seeds.py
 
 # fuzz_config_file support: ship the module DSOs next to the fuzzers so that
 # seed corpora with relative "load" paths can exercise the module

@@ -1,0 +1,6 @@
+# Stream-framing tokens for fuzz_command_stream. The oss-fuzz build
+# (oss-fuzz-common.sh) prepends fuzz_command_parser.dict (the command
+# vocabulary) to this file to compose the shipped dict, so no command
+# tokens belong here.
+"\x0a"
+"\x0d"
