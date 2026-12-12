@@ -158,6 +158,7 @@ rtp_parser
 rtcp_parser
 rtp_session
 config_file
+rtp_record
 "
 OBJS0="${OBJS}"
 # Per-fuzzer extra include paths: set FUZZ_INC_<fuzzer> (e.g.
@@ -192,6 +193,13 @@ do
     fi
   done
 done
+
+# fuzz_rtp_record support: pack the seed corpus (recording-name variants,
+# record types, pcap/ad-hoc modes, the "R" command path).
+if [ -e scripts/fuzz/gen_rtp_record_seeds.py ]
+then
+  pack_seed_corpus rtp_record scripts/fuzz/gen_rtp_record_seeds.py
+fi
 
 # fuzz_config_file support: ship the module DSOs next to the fuzzers so that
 # seed corpora with relative "load" paths can exercise the module
