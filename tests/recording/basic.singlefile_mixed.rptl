@@ -1,0 +1,142 @@
+# Single-file pcap recording of bridged IPv4/IPv6 calls.
+#
+# Two complete calls run side by side in bridging mode (-l/-6): an IPv4
+# call whose legs are both moved to IPv6 and an IPv6 call whose legs are
+# both moved to IPv4, one leg per phase. All legs record into a single
+# pcap file (Rs), so each file ends up containing both IPv4 and IPv6
+# records. check_pcap.py validates every record, which detects the
+# 20-byte pcap record header size mismatch that bridged legs used to
+# produce (the header was sized from the received packet's family while
+# being built from the outbound stream's local address family).
+#
+# Bridging mode forces asymmetric clients, so rtpproxy checks only the
+# source host, never the port; a leg accepts traffic from a family only
+# while its (pre-filled) remote address has that family's host. Moving a
+# leg to the other family therefore takes two commands: the port move
+# (U with n and the i/e local-address flags) and a no-op update on the
+# other leg that re-homes the moved leg's remote to the new host (the
+# update pre-fills the leg it does not target). Each no-op update is
+# verified not to re-allocate the leg's port by comparing the returned
+# port with the one the leg had before the update.
+#
+# Expects SUBTEST, RTPPROXY_BIN, RECORD_DIR and TEST_SRC_DIR to be defined.
+
+.eval: 0 -> RES_OK
+.eval: 6 -> PROTO6
+.eval: 127.0.0.1 -> V4A
+.eval: ::1 -> V6A
+.eval: recording.%%SUBTEST%%.v4 -> CALLID4
+.eval: recording.%%SUBTEST%%.v6 -> CALLID6
+.eval: %%RECORD_DIR%%/recording.%%SUBTEST%%.v4=from_1.pcap -> REC4
+.eval: %%RECORD_DIR%%/recording.%%SUBTEST%%.v6=from_2.pcap -> REC6
+.eval: rtpa_nsent rtpa_nrcvd rtpa_ndups rtpa_nlost rtpa_perrs -> STATS_KEYS
+.eval: rtpa_nsent=150 rtpa_nrcvd=150 rtpa_ndups=0 rtpa_nlost=0 rtpa_perrs=0 -> S150
+
+.exec: rm -f %%REC4%% %%REC6%%
+
+# Bridging mode: one IPv4 and one IPv6 local address.
+.eval: -d dbug -T60 -W60 -P -r %%RECORD_DIR%% -l 127.0.0.1 -6 /::1 -> RTPPROXY_ARGS
+socket rtpp: stdio: %%RTPPROXY_ARGS%% -> recording.%%SUBTEST%%.rout
+
+rtpp: U %%CALLID4%% 127.0.0.1 12345 from_1 -> str_split( , PORT_A, ADDR_A)
+.eval: %%ADDR_A%% -> str_compare(V4A)
+rtpp: L %%CALLID4%% 127.0.0.1 54321 from_1 to_1 -> str_split( , PORT_O, ADDR_O)
+.eval: %%ADDR_O%% -> str_compare(V4A)
+rtpp: U6 %%CALLID6%% ::1 12345 from_2 -> str_split( , PORT_A6, ADDR_A6, PROTO_A6)
+.eval: %%ADDR_A6%% -> str_compare(V6A)
+.eval: %%PROTO_A6%% -> str_compare(PROTO6)
+rtpp: L6 %%CALLID6%% ::1 54321 from_2 to_2 -> str_split( , PORT_O6, ADDR_O6, PROTO_O6)
+.eval: %%ADDR_O6%% -> str_compare(V6A)
+.eval: %%PROTO_O6%% -> str_compare(PROTO6)
+# Record both directions of each call into one pcap file (Rs).
+rtpp: Rs %%CALLID4%% from_1 -> str_compare(RES_OK)
+rtpp: Rs %%CALLID4%% to_1 from_1 -> str_compare(RES_OK)
+rtpp: Rs %%CALLID6%% from_2 -> str_compare(RES_OK)
+rtpp: Rs %%CALLID6%% to_2 from_2 -> str_compare(RES_OK)
+
+# Phase 1: all legs in their original family. 50 RTP + 20 RTCP per leg.
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 4 %%PORT_A%% 50 20 -> S1
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 4 %%PORT_O%% 50 20 -> S2
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 6 %%PORT_A6%% 50 20 -> S3
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 6 %%PORT_O6%% 50 20 -> S4
+.wait: S1 30
+.wait: S2 30
+.wait: S3 30
+.wait: S4 30
+.sleep: 0.5
+
+# Phase 2: the L leg of the v4 call moves to v6 and the U leg of the v6
+# call moves to v4. The i/e flags pick the local address (last flag wins:
+# "e" -> the IPv6 one, "i" -> the IPv4 one); the re-homing updates pass
+# an address of the moved leg's new family so that the pre-fill on the
+# other leg is harmless.
+rtpp: Uien %%CALLID4%% 127.0.0.1 12345 to_1 from_1 -> str_split( , PORT_B2, ADDR_B2, PROTO_B2)
+.eval: %%ADDR_B2%% -> str_compare(V6A)
+.eval: %%PROTO_B2%% -> str_compare(PROTO6)
+rtpp: U6 %%CALLID4%% ::1 12345 from_1 -> str_split( , PORT_A_NH, ADDR_A)
+.eval: %%PORT_A_NH%% -> str_compare(PORT_A)
+.eval: %%ADDR_A%% -> str_compare(V4A)
+rtpp: U6ein %%CALLID6%% ::1 12345 from_2 -> str_split( , PORT_A62, ADDR_A62)
+.eval: %%ADDR_A62%% -> str_compare(V4A)
+rtpp: U %%CALLID6%% 127.0.0.1 12345 to_2 from_2 -> str_split( , PORT_O6_NH, ADDR_O6, PROTO_O6)
+.eval: %%PORT_O6_NH%% -> str_compare(PORT_O6)
+.eval: %%ADDR_O6%% -> str_compare(V6A)
+
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 4 %%PORT_A%% 50 20 -> S1
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 6 %%PORT_B2%% 50 20 -> S2
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 4 %%PORT_A62%% 50 20 -> S3
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 6 %%PORT_O6%% 50 20 -> S4
+.wait: S1 30
+.wait: S2 30
+.wait: S3 30
+.wait: S4 30
+.sleep: 0.5
+
+# Phase 3: the remaining legs move as well; each call now fully lives in
+# the opposite family.
+rtpp: U6ien %%CALLID4%% ::1 12345 from_1 -> str_split( , PORT_A2, ADDR_A2, PROTO_A2)
+.eval: %%ADDR_A2%% -> str_compare(V6A)
+.eval: %%PROTO_A2%% -> str_compare(PROTO6)
+rtpp: U6 %%CALLID4%% ::1 12345 to_1 from_1 -> str_split( , PORT_B2_NH, ADDR_B2, PROTO_B2)
+.eval: %%PORT_B2_NH%% -> str_compare(PORT_B2)
+.eval: %%ADDR_B2%% -> str_compare(V6A)
+rtpp: Uein %%CALLID6%% 127.0.0.1 12345 to_2 from_2 -> str_split( , PORT_O62, ADDR_O62)
+.eval: %%ADDR_O62%% -> str_compare(V4A)
+rtpp: U %%CALLID6%% 127.0.0.1 12345 from_2 -> str_split( , PORT_A62_NH, ADDR_A62)
+.eval: %%PORT_A62_NH%% -> str_compare(PORT_A62)
+.eval: %%ADDR_A62%% -> str_compare(V4A)
+
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 6 %%PORT_A2%% 50 20 -> S1
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 6 %%PORT_B2%% 50 20 -> S2
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 4 %%PORT_A62%% 50 20 -> S3
+.spawn: exec %%PYINT%% %%TEST_SRC_DIR%%/sendrtp.py 4 %%PORT_O62%% 50 20 -> S4
+.wait: S1 30
+.wait: S2 30
+.wait: S3 30
+.wait: S4 30
+.sleep: 0.5
+
+# Every leg saw and relayed all 150 RTP packets.
+rtpp: Qv %%CALLID4%% from_1 to_1 %%STATS_KEYS%% -> str_compare(S150)
+rtpp: Qv %%CALLID4%% to_1 from_1 %%STATS_KEYS%% -> str_compare(S150)
+rtpp: Qv %%CALLID6%% from_2 to_2 %%STATS_KEYS%% -> str_compare(S150)
+rtpp: Qv %%CALLID6%% to_2 from_2 %%STATS_KEYS%% -> str_compare(S150)
+
+# Stop the proxy so that the recordings are flushed.
+.close: rtpp
+
+# 50 RTP + 20 RTCP per leg per phase: 420 records per call. Every RTP
+# packet crosses on the family of the leg it arrives on, so each call
+# contributes exactly 150 v4 and 150 v6 RTP records. RTCP records are
+# validated structurally only, without asserting their family
+# distribution: XXX on a port move (U with n + i/e flags)
+# src/commands/rpcpv1_ul.c updates only the RTP stream's local address
+# (spa->rtp->stream[sidx]->laddr) and leaves the RTCP stream's laddr in
+# its old family although its socket is rebound to the new address, so
+# the RTCP records of a moved leg carry the old family's endpoints (e.g.
+# a v6 endpoint laid out in a v4 header). That is a separate known
+# issue, not fixed here.
+.exec: %%PYINT%% %%TEST_SRC_DIR%%/check_pcap.py %%REC4%% 420 150 150
+.exec: %%PYINT%% %%TEST_SRC_DIR%%/check_pcap.py %%REC6%% 420 150 150
+
+.exec: rm -f %%REC4%% %%REC6%%

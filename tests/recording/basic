@@ -23,6 +23,7 @@ run_recording() {
    -D RTPPROXY_BIN="`strip_wrapper "${RTPPROXY}"`" \
    -D RECORD_DIR="${RECORD_DIR}" \
    -D RECORD_SPL_DIR="${RECORD_SPL_DIR}" \
+   -D TEST_SRC_DIR="${CD_DIR}" \
    -D PCAP_DIR1="${BASEDIR}/rtp_analyze" \
    -D PCAP_DIR2="${BASEDIR}/acct_rtcp_hep" \
    -D EXTRACTAUDIO="`strip_wrapper "${EXTRACTAUDIO}"`" \
@@ -37,7 +38,7 @@ run_recording() {
   report_rc ${RPTL_RC} "running basic.${stest}.rptl RPTL script"
 }
 
-SUB_TESTS="${SUB_TESTS:-"files singlefile singlefile_c stopall files_stophalf singlefile_stophalf remote remote_p badpath"}"
+SUB_TESTS="${SUB_TESTS:-"files singlefile singlefile_c singlefile_mixed stopall files_stophalf singlefile_stophalf remote remote_p badpath"}"
 
 for stest in ${SUB_TESTS}
 do
