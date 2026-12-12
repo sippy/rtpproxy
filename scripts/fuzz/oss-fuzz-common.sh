@@ -160,6 +160,7 @@ rtp_session
 config_file
 command_stream
 hep_rtcp
+rtp_record
 "
 # fuzz_hep_rtcp drives the HEP frame builder/sender from external/hepconnector
 # and the RTCP -> JSON converter, which parses with libucl.
@@ -213,6 +214,10 @@ fi
 # split across 8KB inbuf reads, CRLF, oversized lines) exercising the
 # stream layer the command_parser target skips.
 pack_seed_corpus command_stream scripts/fuzz/gen_command_stream_seeds.py
+
+# fuzz_rtp_record support: pack the seed corpus (recording-name variants,
+# record types, pcap/ad-hoc modes, the "R" command path).
+pack_seed_corpus rtp_record scripts/fuzz/gen_rtp_record_seeds.py
 
 # fuzz_config_file support: ship the module DSOs next to the fuzzers so that
 # seed corpora with relative "load" paths can exercise the module

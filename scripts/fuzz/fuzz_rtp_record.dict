@@ -1,0 +1,15 @@
+# Tokens not covered by fuzz_rtp_session.dict (the corpora are packed
+# independently and the build does not combine the dicts): the recording-name
+# field of the record fuzzer (path-shaped and "udp:"-prefixed names, file
+# suffixes) and a couple of raw RTP/RTCP header bytes. The session
+# identifiers (callid_1/from_tag_1) are hard-coded by the harness, so they
+# are not dict tokens.
+"udp:"
+"../"
+"/"
+"rec"
+".rtp"
+".rtcp"
+".pcap"
+rtp_v2_cc1="\x81"
+rtcp_sr_hdr="\x80\xc8"
