@@ -31,6 +31,7 @@
 #include <sys/resource.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <stdint.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -100,12 +101,21 @@ int
 drop_privileges(const struct rtpp_cfg *cfsp)
 {
 
-    if (cfsp->runcreds->gname != NULL) {
-	if (setgid(cfsp->runcreds->gid) != 0) {
-	    RTPP_ELOG(cfsp->glog, RTPP_LOG_ERR, "can't set current group ID: %d",
-	      (int)cfsp->runcreds->gid);
-	    return -1;
-	}
+    /*
+     * setgid(2) does not touch the supplementary groups, so drop them
+     * first. EPERM from an unprivileged process is fine: it has no groups
+     * beyond its own to give up. The superuser getting EPERM (e.g. in a
+     * Linux user namespace with setgroups denied) would keep root's groups.
+     */
+    if (setgroups(1, &cfsp->runcreds->gid) != 0 &&
+      (errno != EPERM || geteuid() == 0)) {
+        RTPP_ELOG(cfsp->glog, RTPP_LOG_ERR, "can't drop supplementary groups");
+        return -1;
+    }
+    if (setgid(cfsp->runcreds->gid) != 0) {
+        RTPP_ELOG(cfsp->glog, RTPP_LOG_ERR, "can't set current group ID: %d",
+          (int)cfsp->runcreds->gid);
+        return -1;
     }
     if (cfsp->runcreds->uname == NULL)
 	return 0;
