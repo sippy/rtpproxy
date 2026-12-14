@@ -28,18 +28,45 @@
  * bits6-7 the "R" modifier selection, bit6 additionally recording into the
  * session's RTCP stream instead of its RTP stream), one rname-length byte
  * (0 = NULL name, i.e. derive from call-id/from-tag; else up to 63 bytes
- * of fuzzed recording name), then rfz_get_chunk() chunks of [16-byte
- * sockaddr_in][RTP/RTCP packet bytes], each written into the record with
- * fresh arrival timestamps (alternating the session's two streams).
+ * of fuzzed recording name), one setup byte (bit0: create the session with
+ * an IPv6 local address via U6l[::1]/L6 instead of the default all-IPv4
+ * session; bit1: override each packet's source address with a fixed IPv6
+ * address after rfz_rpkt_from_chunk(), which forces it to AF_INET), then
+ * rfz_get_chunk() chunks of [16-byte sockaddr_in][RTP/RTCP packet bytes],
+ * each written into the record with fresh arrival timestamps (alternating
+ * the session's two streams).
  *
  * The record-type bits compose type = rtype1 << 1 | rtype0, so a mutated
  * input with both bits set yields the invalid type 3; the harness maps it
  * to RECORD_BOTH (the core would silently treat any non-RECORD_RTP value
  * as RTCP). Recording into the RTCP stream makes single-file pcap
- * recordings take the face != 0 header path of prepare_pkt_hdr_pcap(). Note that this does NOT reach the
- * mixed address-family (IPv4+IPv6) single-file bug fixed by PR #210: all
- * addresses here are IPv4, and that bug needs an IPv6 bind with bridged
- * legs, which is covered by the tests/recording singlefile_mixed test.
+ * recordings take the face != 0 header path of prepare_pkt_hdr_pcap().
+ * The setup byte extends this to the mixed address-family single-file
+ * bug fixed by PR #210: with bit0 the session is created with an IPv6
+ * local address (U6l[::1]/L6), so the outbound stream's laddr is IPv6,
+ * while rfz_rpkt_from_chunk() still forces the packet's raddr to AF_INET
+ * -- exactly the laddr/raddr family mismatch that made
+ * rtpp_record_write_locked() reserve a 20-byte-too-small pcap header for
+ * the face != 0 case. Bit1 covers the reverse combination (IPv4 session
+ * with an IPv6 raddr). Real sockets are IPV6_V6ONLY, so such a packet can
+ * only have been received on the other leg of a bridged session, bound to
+ * the source's family: the harness sets the packet's own local address
+ * accordingly (a loopback address of the source's family), so that the
+ * face == 0 header, which is built from the packet's source and local
+ * addresses, never mixes the two families. Without the PR #210 fix, the small-header/
+ * large-address seed (face_v6_laddr) overruns rrc->rbuf: the 58th
+ * packet's 78-byte v6 header overwrites the adjacent rbuf_len field
+ * within the same allocation (which ASan and valgrind therefore cannot
+ * see as a bounds violation), and the very next step -- that same
+ * packet's memcpy(rbuf + rbuf_len, ...) at rtpp_record.c:688 -- runs
+ * out of the 4096-byte rbuf and aborts on the UBSan array-bounds
+ * report (57 packets alone run clean). This target reaches that code on
+ * purpose, which is why the PR #210 fix to src/rtpp_record.c must land
+ * together with this commit. Note that the standalone -f driver reads
+ * only 1024 bytes of input, so the 1700+ byte walk seed (and trav_big)
+ * are truncated there; the abort is observed in the libFuzzer build.
+ * (The same mismatch is covered end-to-end by the tests/recording
+ * singlefile_mixed test, which exercises real bridged legs.)
  *
  * The recording names, addresses and packet bytes are fully attacker
  * controlled. Path traversal through the recording name is in scope, but
@@ -65,6 +92,7 @@
 #include <netinet/in.h>
 #include <assert.h>
 #include <netdb.h>
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -182,11 +210,34 @@ acct_csv_cleanup(void)
     }
 }
 
+/*
+ * Local addresses of the bridged leg that a packet is modelled to have been
+ * received on when its source family differs from the one of the recorded
+ * stream's local address (see record_foreach()). Fully initialised once in
+ * LLVMFuzzerInitialize().
+ */
+static struct sockaddr_storage fz_lo4, fz_lo6;
+
+static void
+lo_addrs_init(void)
+{
+    struct sockaddr_in *sin = (struct sockaddr_in *)&fz_lo4;
+    struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)&fz_lo6;
+
+    memset(&fz_lo4, 0, sizeof(fz_lo4));
+    memset(&fz_lo6, 0, sizeof(fz_lo6));
+    sin->sin_family = AF_INET;
+    sin->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sin6->sin6_family = AF_INET6;
+    sin6->sin6_addr = in6addr_loopback;
+}
+
 struct record_fuzz_args {
     const char *rname;
     int orig;
     int record_type;
     int face;
+    int v6src;
     const char *data;
     size_t size;
 };
@@ -227,19 +278,47 @@ record_foreach(void *dp, void *ap)
         pktp = rfz_rpkt_from_chunk(&chunk);
         if (pktp == NULL)
             break;
-        /* face != 0 records into the session's RTCP stream, so single-file
-         * pcap recordings also take the face != 0 header path in rtpp_record.c
-         * (see the header note about the mixed-family bug staying out of
-         * reach with all-IPv4 addresses). */
         stp = pipep->stream[i & 1];
         pktp->rtime.wall = 100.0 + i * 0.02;
         pktp->rtime.mono = 1.0 + i * 0.02;
-        /* Production packets carry their local address and port, set by
-         * the network layer on receipt; prepare_pkt_hdr_pcap() dereferences
-         * packet->laddr unconditionally, so mirror the production
-         * initialisation here (borrowed from the stream bindaddr). */
-        pktp->laddr = stp->laddr->addr;
         pktp->lport = stp->port;
+        if (rfa->v6src) {
+            /*
+             * rfz_rpkt_from_chunk() (shared with the other session
+             * fuzzers) always resets the source to AF_INET, so reach the
+             * opposite family mismatch -- an IPv4 local address with an
+             * IPv6 source -- by overriding the address here in the
+             * harness instead of changing the shared helper. Read the
+             * chunk's port first (the memset wipes it), keep it, and use
+             * a fixed documentation-range address (2001:db8::/48).
+             */
+            uint16_t sport = getnport(sstosa(&pktp->raddr));
+            struct sockaddr_in6 *sip6 =
+                (struct sockaddr_in6 *)sstosa(&pktp->raddr);
+            memset(sip6, 0, sizeof(*sip6));
+            sip6->sin6_family = AF_INET6;
+            sip6->sin6_port = sport;
+            if (inet_pton(AF_INET6, "2001:db8::1", &sip6->sin6_addr) != 1)
+                abort();
+        }
+        /*
+         * Production packets carry the local address of the socket they
+         * have been received on, set by the network layer, and since the
+         * sockets are IPV6_V6ONLY its family is always the one of the
+         * source address. prepare_pkt_hdr_pcap() builds the face == 0
+         * header out of the two, so keep them consistent: borrow the
+         * stream's bindaddr when the families match, otherwise model the
+         * packet as received on the other (bridged) leg, bound to the
+         * loopback address of the source's family. The stream the packet
+         * is recorded for keeps its own local address, which is what
+         * gives the mixed-family face != 0 case of PR #210.
+         */
+        if (pktp->raddr.ss_family == stp->laddr->addr->sa_family)
+            pktp->laddr = stp->laddr->addr;
+        else if (pktp->raddr.ss_family == AF_INET6)
+            pktp->laddr = sstosa(&fz_lo6);
+        else
+            pktp->laddr = sstosa(&fz_lo4);
         pktx.strmp_in = stp;
         pktx.strmp_out = stp;
         pktx.pktp = pktp;
@@ -285,6 +364,8 @@ LLVMFuzzerInitialize(int *_argc, char ***_argv)
     RTPPInitializeParams.rec_spool_dir = fz_spool;
     RTPPInitializeParams.rec_final_dir = fz_final;
 
+    lo_addrs_init();
+
     RTPPInitializeParams.ttl = "60";
     if (RTPPInitialize() != 0) {
         fprintf(stderr, "fuzz_rtp_record: RTPPInitialize() failed\n");
@@ -323,19 +404,23 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
     char rnamebuf[64];
     int rname_len;
 
-    if (size < 2)
+    if (size < 3)
         return (0);
 
     op_flags.value = data[0];
     rname_len = (unsigned char)data[1];
     if (rname_len > (int)sizeof(rnamebuf) - 1)
         rname_len = sizeof(rnamebuf) - 1;
-    if (2 + rname_len > (int)size)
+    if (2 + rname_len + 1 > (int)size)
         return (0);
     /* The rname always occupies rname_off bytes in the input, even when it
      * is rejected below (rname_len reset to 0): the chunk stream follows it
-     * unconditionally, so the offset must not track the reset. */
+     * unconditionally, so the offset must not track the reset. The setup
+     * byte sits between the rname and the chunk stream. */
     int rname_off = rname_len;
+    uint8_t setup = (unsigned char)data[2 + rname_len];
+    int v6sess = (setup >> 0) & 1;
+    int v6src = (setup >> 1) & 1;
     data += 2;
     size -= 2;
 
@@ -343,10 +428,20 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
         SeedRNGs();
 
     /* Fresh session for this iteration; "X" at the end tears it down
-     * (and its record channels with it). */
-    if (RUN_CMD("U callid_1 1.2.3.4 1234 from_tag_1") != 0)
-        return (0);
-    RUN_CMD("L callid_1 5.6.7.8 5678 from_tag_1 to_tag_1");
+     * (and its record channels with it). With the v6sess setup bit the
+     * session is bound to an IPv6 local address (U6l[::1]/L6: the l flag
+     * takes the local address from the command, the 6 prefix switches the
+     * protocol family), so every stream of the session carries an IPv6
+     * laddr while the chunk-derived packets stay AF_INET. */
+    if (v6sess) {
+        if (RUN_CMD("U6l[::1] callid_1 2001:db8::7 12346 from_tag_1") != 0)
+            return (0);
+        RUN_CMD("L6 callid_1 2001:db8::8 5678 from_tag_1 to_tag_1");
+    } else {
+        if (RUN_CMD("U callid_1 1.2.3.4 1234 from_tag_1") != 0)
+            return (0);
+        RUN_CMD("L callid_1 5.6.7.8 5678 from_tag_1 to_tag_1");
+    }
 
     gconf.cfsp->record_pcap = op_flags.pcap;
 
@@ -363,6 +458,8 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
         .rname = NULL,
         .orig = 0,
         .record_type = 0,
+        .face = 0,
+        .v6src = 0,
         .data = NULL,
         .size = 0,
     };
@@ -396,8 +493,10 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
     if (rfa.record_type == 3)
         rfa.record_type = RECORD_BOTH;
     rfa.face = op_flags.face;
-    rfa.data = data + rname_off;
-    rfa.size = size - rname_off;
+    rfa.v6src = v6src;
+    /* The chunk stream follows the rname and the one setup byte. */
+    rfa.data = data + rname_off + 1;
+    rfa.size = size - rname_off - 1;
 
     CALL_SMETHOD(gconf.cfsp->sessions_ht, foreach, record_foreach, &rfa, NULL);
 
