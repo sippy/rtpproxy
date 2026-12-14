@@ -48,11 +48,15 @@
  * containing rname to the core, and points the spool/permanent dirs at a
  * per-process mkdtemp() dir (honouring $TMPDIR) that it empties after
  * every iteration, so a long-running campaign cannot escape those dirs or
- * grow them. (Separate known shared-framework issue, not fixed here: the
- * acct_csv module, loaded by every full-proxy fuzzer via RTPPInitialize,
- * appends accounting rows to ./rtpproxy_acct.csv, so the working directory
- * still grows with runtime; the harness does not chdir away, because the
- * module's O_APPEND fd would then keep writing the old location anyway.)
+ * grow them. The acct_csv module (loaded by every full-proxy fuzzer via
+ * RTPPInitialize) likewise appends one accounting row per session teardown
+ * to ./rtpproxy_acct.csv; the harness truncates that file after every
+ * iteration. The module's writer is asynchronous, so at most a few rows
+ * (hundreds of bytes) survive between teardowns and truncations. Truncating
+ * rather than unlinking avoids the module reopening the file and rewriting
+ * the CSV header on the next row of every iteration -- it would reopen it
+ * anyway, since it stat()s the path per row and reopens on ENOENT or inode
+ * change (modules/acct_csv/rtpp_acct_csv.c:427-439).
  */
 
 #include <sys/types.h>
@@ -143,6 +147,39 @@ record_dirs_fini(void)
     (void)rmdir(fz_spool);
     (void)rmdir(fz_final);
     (void)rmdir(fz_recdir);
+}
+
+/*
+ * The acct_csv module (loaded by every full-proxy fuzzer via
+ * RTPPInitialize) appends one accounting row per session teardown to
+ * ./rtpproxy_acct.csv (its DEFAULT_FNAME, opened relative to the CWD in
+ * library mode, where cwd_orig is NULL). Left alone it grows ~0.8 MB/s
+ * (one ~300-byte row per session teardown), i.e. ~250 MB per 1M
+ * iterations, unbounded in a long campaign.
+ *
+ * Truncate it back to zero after every iteration. Rows are written
+ * asynchronously on the module's worker thread, so the truncate races the
+ * writer harmlessly and the file holds a few rows (hundreds of bytes) at
+ * most. This is done instead of unlinking not because unlinking would
+ * leave a growing orphan inode -- rtpp_acct_csv_do() stat()s the path
+ * before every row and reopens it on ENOENT or inode change
+ * (modules/acct_csv/rtpp_acct_csv.c:427-439) -- but because unlinking
+ * would make the module reopen the file and rewrite the CSV header on the
+ * next row of every iteration, while truncation keeps the module's
+ * O_APPEND fd on the same inode.
+ *
+ * A truncate failure other than ENOENT (the file does not exist yet) is a
+ * real error: abort with a clear message instead of silently swallowing
+ * it and letting the file grow again.
+ */
+static void
+acct_csv_cleanup(void)
+{
+    if (truncate("rtpproxy_acct.csv", 0) != 0 && errno != ENOENT) {
+        fprintf(stderr, "fuzz_rtp_record: can't truncate "
+            "rtpproxy_acct.csv: %s\n", strerror(errno));
+        abort();
+    }
 }
 
 struct record_fuzz_args {
@@ -370,5 +407,6 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
 
     assert(ExecuteRTPPCommand(&gconf, "X", 1, 0) == 0);
     record_dirs_cleanup();
+    acct_csv_cleanup();
     return (0);
 }
