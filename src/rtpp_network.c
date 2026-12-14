@@ -241,6 +241,16 @@ resolve(struct sockaddr *ia, int pf, const char *host,
     }
     if ((flags & AI_NUMERICHOST) == 0)
         return n;
+    if (pf != AF_INET && pf != AF_INET6)
+        return n;
+    /*
+     * Only the family, the port and the address are filled in below, so
+     * clear the rest of it (sin_zero, sin6_flowinfo, sin6_scope_id), which
+     * otherwise is whatever the caller had in there and gets copied along
+     * with the address to be used for bind(2) and in the recorded headers.
+     */
+    memset(ia, 0, (pf == AF_INET) ? sizeof(struct sockaddr_in) :
+      sizeof(struct sockaddr_in6));
     void *dst = (pf == AF_INET) ? (void *)&(satosin(ia)->sin_addr) :
       (void *)&(satosin6(ia)->sin6_addr);
     if (inet_pton(pf, host, dst) != 1)
