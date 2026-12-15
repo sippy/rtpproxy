@@ -252,12 +252,11 @@ LLVMFuzzerTestOneInput(const char *data, size_t size)
         ri.time_usec = (unsigned int)i * 137u % 1000000u;
 
         /*
-         * Known upstream issue, deliberately not capped or worked around
-         * here: hep_gen_append() in external/hepconnector/core_hep.c
-         * wraps the chunk length in a uint16_t, so a JSON body of 65530-65535
-         * bytes overflows the HEP frame buffer (longer ones are silently
-         * truncated). The harness is left uncapped so an OSS-Fuzz report
-         * of it reads as an upstream bug, not a harness bug.
+         * Bodies too big for a 16-bit HEP chunk length are deliberately
+         * not capped here: hep_gen_append() in
+         * external/hepconnector/core_hep.c rejects them, so send_hep()
+         * is expected to fail instead of building a frame, and the
+         * rejection path stays covered.
          */
         if (hep_gen_fill(&hep_ctx, &ri) == 0 &&
             hep_gen_append(&hep_ctx, HEP_VID_GEN, HEP_TID_CID,
