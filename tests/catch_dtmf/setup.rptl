@@ -23,6 +23,11 @@ sink: R %%SINK_CID%% to_tag_1 from_tag_1 -> str_compare(RES_OK)
 %%R%%: U %%CALLID%% 127.0.0.4 12342 from_tag_1 %%NS%% %%MODE%%:DTAG && M3:1
 %%R%%: U %%CALLID%% 127.0.0.3 12343 from_tag_1 %%NS%% %%MODE%%:DTAG && M3:1 Hello%2C%20Foo%40Bar%21%20%3A-%29 nonsense
 %%R%%: U %%CALLID%% 127.0.0.2 12344 from_tag_1 %%NS%% %%MODE%%:DTAG && M3:1 %%BAD_TAG%% 33
+# A truncated %-escape at the very end of the tag: with the last '%' two
+# bytes (one hex digit) or one byte from the end of the tag.
+%%R%%: U %%CALLID%% 127.0.0.2 12344 from_tag_1 %%NS%% %%MODE%%:DTAG && M3:1 Hello%2
+%%R%%: U %%CALLID%% 127.0.0.2 12344 from_tag_1 %%NS%% %%MODE%%:DTAG && M3:1 Hello%
+%%R%%: U %%CALLID%% 127.0.0.2 12344 from_tag_1 %%NS%% %%MODE%%:DTAG && M3:1 Hello%2 33
 %%R%%: U %%CALLID%% 127.0.0.2 12344 from_tag_1 %%NS%% %%MODE%%:DTAG && M3:1 Hello%2CKiteh 33 non sense
 %%R%%: U %%CALLID%% 127.0.0.2 12344 from_tag_1 %%NS%% %%MODE%%:DTAG && M3:1 Hello%2CKiteh 33 nonsense
 .echo: OK: sent invalid DTMF subcommands
