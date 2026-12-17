@@ -779,17 +779,24 @@ _rtpp_stream_check_latch_override(struct rtpp_stream_priv *pvt,
     const char *actor;
     char saddr[MAX_AP_STRBUF];
 
-    if (pvt->pub.pipe_type == PIPE_RTCP || pvt->latch_info.ssrc.inited == 0)
+    if (pvt->pub.pipe_type == PIPE_RTCP)
         return (0);
     if (RTPLM_GET(pvt) == RTPLM_FORCE_ON)
         return (0);
     if (rtp_packet_parse(packet) != RTP_PARSER_OK)
         return (0);
     if (pvt->last_update == 0 || dtime - pvt->last_update > UPDATE_WINDOW) {
+        if (pvt->latch_info.ssrc.inited == 0)
+            return (0);
         if (packet->parsed->ssrc != pvt->latch_info.ssrc.val)
             return (0);
         if (SEQ_DIST(pvt->latch_info.seq, packet->parsed->seq) > 536)
             return (0);
+    }
+
+    if (pvt->latch_info.ssrc.inited == 0) {
+        pvt->latch_info.ssrc.val = packet->parsed->ssrc;
+        pvt->latch_info.ssrc.inited = 1;
     }
 
     actor = _rtpp_stream_get_actor(pvt);
