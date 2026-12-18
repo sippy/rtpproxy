@@ -231,7 +231,13 @@ rtpp_acct_csv_open(struct rtpp_module_priv *pvt)
     if (pvt->fd != -1) {
         close(pvt->fd);
     }
-    pvt->fd = open(pvt->fname, O_WRONLY | O_APPEND | O_CREAT, DEFFILEMODE);
+    /*
+     * The accounting records name the calls and their endpoints, so never
+     * ask for the world bits: rtpproxy does not set a umask of its own and
+     * the one it inherits is not guaranteed to clear them.
+     */
+    pvt->fd = open(pvt->fname, O_WRONLY | O_APPEND | O_CREAT,
+      S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
     if (pvt->fd == -1) {
         RTPP_ELOG(pvt->mself->log, RTPP_LOG_ERR, "can't open '%s' for writing",
           pvt->fname);

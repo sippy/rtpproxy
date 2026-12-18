@@ -264,7 +264,13 @@ rtpp_record_ctor(const struct rtpp_cfg *cfsp, const struct remote_copy_args *rap
         RTPP_LOG(sp->log, RTPP_LOG_ERR, "recording file name is too long");
         goto e2;
     }
-    rrc->fd = open(rrc->spath, O_WRONLY | O_CREAT | O_TRUNC, DEFFILEMODE);
+    /*
+     * Recordings carry the media of the call, so never ask for the world
+     * bits: rtpproxy does not set a umask of its own and the one it
+     * inherits is not guaranteed to clear them.
+     */
+    rrc->fd = open(rrc->spath, O_WRONLY | O_CREAT | O_TRUNC,
+      S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
     if (rrc->fd == -1) {
         RTPP_ELOG(sp->log, RTPP_LOG_ERR, "can't open file %s for writing",
           rrc->spath);
