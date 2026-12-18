@@ -152,6 +152,7 @@ usage(void)
       "[-n timeout_socket]\n\t  [-d log_level[:log_facility]] [-p pid_file]\n"
       "\t  [-c fifo|rr] [-A addr1[/addr2] [-W setup_ttl]\n"
       "\t  [--maxpps pps[,rtcp_pps]] [--maxpsize size[,rtcp_size]]\n"
+      "\t  [--file_mode mode]\n"
       "\trtpproxy -V\n");
 }
 
@@ -266,6 +267,7 @@ ehandler(void)
 #define LOPT_NO_REDIR 263
 #define LOPT_MAXPPS   264
 #define LOPT_MAXPSIZE 265
+#define LOPT_FILE_MODE 266
 
 const static struct option longopts[] = {
     { "dso", required_argument, NULL, LOPT_DSO },
@@ -278,6 +280,7 @@ const static struct option longopts[] = {
     { "no_redirect", no_argument, NULL, LOPT_NO_REDIR },
     { "maxpps", required_argument, NULL, LOPT_MAXPPS },
     { "maxpsize", required_argument, NULL, LOPT_MAXPSIZE },
+    { "file_mode", required_argument, NULL, LOPT_FILE_MODE },
     { NULL,  0,                 NULL, 0 }
 };
 
@@ -390,6 +393,8 @@ init_config(struct rtpp_cfg *cfsp, int argc, const char * const *argv)
     cfsp->tos = TOS;
     cfsp->rrtcp = 1;
     cfsp->runcreds->sock_mode = 0;
+    /* Creation modes are further restricted by the inherited umask. */
+    cfsp->file_mode = 0640;
     cfsp->ttl_mode = TTL_UNIFIED;
     cfsp->log_level = -1;
     cfsp->log_facility = -1;
@@ -715,6 +720,11 @@ init_config(struct rtpp_cfg *cfsp, int argc, const char * const *argv)
             cfsp->runcreds->sock_mode = sock_mode;
 	    break;
             }
+
+        case LOPT_FILE_MODE:
+            if (parse_mode(optarg, &cfsp->file_mode, 0777) != 0)
+                IC_ERRX(1, "%s: file mode argument is invalid", optarg);
+            break;
 
 	case 'F':
 	    cfsp->no_check = 1;
@@ -1162,7 +1172,8 @@ _rtpp_main(int argc, const char * const *argv)
     }
 
     if (cfsp->ropts.no_pid == 0 && strcmp(cfsp->pid_file, "/dev/null") != 0) {
-        pid_fd = open(cfsp->pid_file, O_WRONLY | O_CREAT, DEFFILEMODE);
+        pid_fd = open(cfsp->pid_file, O_WRONLY | O_CREAT,
+          S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
         if (pid_fd < 0) {
             RTPP_ELOG(cfsp->glog, RTPP_LOG_ERR, "can't open pidfile for writing");
         }

@@ -146,6 +146,9 @@
       <arg choice="opt"><option>-w</option>
       <replaceable>sock_mode</replaceable></arg>
 
+      <arg choice="opt"><option>--file_mode</option>
+      <replaceable>mode</replaceable></arg>
+
       <arg choice="opt"><option>-F</option></arg>
 
       <arg choice="opt"><option>-i</option></arg>
@@ -579,6 +582,21 @@
           a different GID using <option>-u</option> option; the default in
           that case is 0755. The mode is applied with chmod, so the umask
           does not further restrict it.</para>
+        </listitem>
+      </varlistentry>
+
+      <varlistentry>
+        <term><option>--file_mode</option> <replaceable>mode</replaceable></term>
+
+        <listitem>
+          <para>Set the creation mode for recordings and acct_csv accounting
+          files, in octal (0000 through 0777), using the same syntax as
+          <option>-w</option>. The default is 0640 (owner read/write and
+          group read). The inherited umask further restricts this mode.
+          For example, --file_mode 0644 permits world-readable data files
+          with umask 022 or 000. Existing files are not chmodded. The pidfile
+          uses 0644, also restricted by the umask, independently of this
+          option.</para>
         </listitem>
       </varlistentry>
 

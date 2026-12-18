@@ -264,7 +264,8 @@ rtpp_record_ctor(const struct rtpp_cfg *cfsp, const struct remote_copy_args *rap
         RTPP_LOG(sp->log, RTPP_LOG_ERR, "recording file name is too long");
         goto e2;
     }
-    rrc->fd = open(rrc->spath, O_WRONLY | O_CREAT | O_TRUNC, DEFFILEMODE);
+    rrc->fd = open(rrc->spath, O_WRONLY | O_CREAT | O_TRUNC,
+      cfsp->file_mode);
     if (rrc->fd == -1) {
         RTPP_ELOG(sp->log, RTPP_LOG_ERR, "can't open file %s for writing",
           rrc->spath);

@@ -80,6 +80,7 @@ struct rtpp_module_priv {
    pid_t pid;
    struct stat stt;
    const char *cwd_orig;
+   int file_mode;
    char fname[MAXPATHLEN + 1];
    double next_hupd_ts;
    char node_id[_POSIX_HOST_NAME_MAX + 1];
@@ -231,7 +232,8 @@ rtpp_acct_csv_open(struct rtpp_module_priv *pvt)
     if (pvt->fd != -1) {
         close(pvt->fd);
     }
-    pvt->fd = open(pvt->fname, O_WRONLY | O_APPEND | O_CREAT, DEFFILEMODE);
+    pvt->fd = open(pvt->fname, O_WRONLY | O_APPEND | O_CREAT,
+      pvt->file_mode);
     if (pvt->fd == -1) {
         RTPP_ELOG(pvt->mself->log, RTPP_LOG_ERR, "can't open '%s' for writing",
           pvt->fname);
@@ -280,6 +282,7 @@ rtpp_acct_csv_ctor(const struct rtpp_cfg *cfsp, struct rtpp_minfo *mself)
     }
     pvt->pid = getpid();
     pvt->cwd_orig = cfsp->cwd_orig;
+    pvt->file_mode = cfsp->file_mode;
     if (gethostname(pvt->node_id, sizeof(pvt->node_id)) != 0) {
         strcpy(pvt->node_id, "UNKNOWN");
     }

@@ -73,6 +73,44 @@ report "rtpproxy with the module loaded via --dso"
 check_csv "${WDIR}/dso/rtpproxy_acct.csv"
 report "accounting record written into the default file"
 
+# Check creation permissions, including that the inherited umask still applies.
+check_mode() {
+  ${PYINT} -c 'import os, stat, sys
+assert stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == int(sys.argv[2], 8)' \
+   "${1}" "${2}"
+}
+
+for mask in 022 000 077
+do
+  case "${mask}" in
+  077) default_mode=0600; custom_mode=0600 ;;
+  *) default_mode=0640; custom_mode=0644 ;;
+  esac
+  (umask "${mask}"; run_rtpproxy "mode-default-${mask}" --dso "${MODULE}")
+  report "default creation mode with umask ${mask}"
+  check_mode "${WDIR}/mode-default-${mask}/rtpproxy_acct.csv" "${default_mode}"
+  report "default accounting permissions with umask ${mask}"
+  write_conf "${WDIR}/mode-${mask}.conf" "rtpproxy_acct.csv"
+  (umask "${mask}"; run_rtpproxy "mode-custom-${mask}" \
+   --config "${WDIR}/mode-${mask}.conf" --file_mode 0644)
+  report "custom creation mode with umask ${mask}"
+  check_mode "${WDIR}/mode-custom-${mask}/rtpproxy_acct.csv" "${custom_mode}"
+  report "custom accounting permissions with umask ${mask}"
+done
+
+for option in -w --file_mode
+do
+  run_rtpproxy "invalid-${option}" "${option}" 0888
+  RC=${?}
+  [ ${RC} -ne 0 -a ${RC} -lt 128 ]
+  report "${option} rejects an invalid octal mode (rc=${RC})"
+done
+
+run_rtpproxy invalid-special-bits --file_mode 04640
+RC=${?}
+[ ${RC} -ne 0 -a ${RC} -lt 128 ]
+report "--file_mode rejects special permission bits (rc=${RC})"
+
 write_conf "${WDIR}/empty.conf" ""
 run_rtpproxy empty --config "${WDIR}/empty.conf"
 RC=${?}
