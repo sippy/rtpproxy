@@ -1,0 +1,10 @@
+#!/bin/sh
+
+# hep_gen_append() must refuse a HEP chunk that overflows the 16-bit
+# length fields, e.g. the rtcp2json() body of a maximum-size RTCP datagram.
+
+BASEDIR="`dirname "${0}"`/.."
+. "${BASEDIR}/functions"
+
+${TOP_BUILDDIR}/modules/acct_rtcp_hep/hep_gen_test
+report "hep_gen_test"

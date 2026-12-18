@@ -93,6 +93,7 @@ host_triplet = @host@
 @ENABLE_BASIC_TESTS_TRUE@	recording/basic recording/src_srs \
 @ENABLE_BASIC_TESTS_TRUE@	recording/tos makeann/makeann1 \
 @ENABLE_BASIC_TESTS_TRUE@	unittests/rtcp2json1 \
+@ENABLE_BASIC_TESTS_TRUE@	unittests/hep_gen1 \
 @ENABLE_BASIC_TESTS_TRUE@	unittests/rtpp_sbuf \
 @ENABLE_BASIC_TESTS_TRUE@	unittests/rtpp_objck \
 @ENABLE_BASIC_TESTS_TRUE@	unittests/rtpp_rzmalloc_perf \
