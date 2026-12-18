@@ -1148,7 +1148,13 @@ _rtpp_main(int argc, const char * const *argv)
     }
 
     if (cfsp->ropts.no_pid == 0 && strcmp(cfsp->pid_file, "/dev/null") != 0) {
-        pid_fd = open(cfsp->pid_file, O_WRONLY | O_CREAT, DEFFILEMODE);
+        /*
+         * A pidfile is meant to be readable by anyone, but never writable:
+         * rtpproxy does not set a umask of its own and the one it inherits
+         * is not guaranteed to clear the group and world write bits.
+         */
+        pid_fd = open(cfsp->pid_file, O_WRONLY | O_CREAT,
+          S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
         if (pid_fd < 0) {
             RTPP_ELOG(cfsp->glog, RTPP_LOG_ERR, "can't open pidfile for writing");
         }
