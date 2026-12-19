@@ -62,6 +62,32 @@ test_ctx(uint32_t capt_id)
 	return (ctp);
 }
 
+/* The capture agent ID must be a big-endian 32-bit on-wire value:
+ * a receiver (heplify-server, Homer) reads all four bytes, so a
+ * 16-bit-only encoding scrambles IDs above 255. */
+static void
+test_capt_id_wire(uint32_t capt_id)
+{
+	struct hep_ctx ctp = test_ctx(capt_id);
+	rc_info_t ri = test_rcinfo();
+	struct hep_generic *hg;
+
+	CHECK(hep_gen_fill(&ctp, &ri) == 0, "hep_gen_fill() failed");
+	hg = ctp.hep_hdr;
+
+	CHECK(hg->capt_id.chunk.vendor_id == htons(HEP_VID_GEN),
+	  "capt_id vendor_id 0x%04x", ntohs(hg->capt_id.chunk.vendor_id));
+	CHECK(hg->capt_id.chunk.type_id == htons(HEP_TID_CAID),
+	  "capt_id type_id 0x%04x", ntohs(hg->capt_id.chunk.type_id));
+	CHECK(hg->capt_id.chunk.length == htons(sizeof(hg->capt_id)),
+	  "capt_id chunk length %u", ntohs(hg->capt_id.chunk.length));
+	CHECK(ntohl(hg->capt_id.data) == capt_id,
+	  "capt_id on the wire is %u, want %u",
+	  ntohl(hg->capt_id.data), (unsigned)capt_id);
+
+	hep_gen_dtor(&ctp);
+}
+
 /* Frame bookkeeping: the HEP3 magic, the chunk length fields and the
  * appended payload must all track the frame that is actually built. */
 static void
@@ -183,6 +209,10 @@ test_old_wrap_size(void)
 int
 main(void)
 {
+	test_capt_id_wire(101);
+	test_capt_id_wire(4001);
+	test_capt_id_wire(70000);
+	test_capt_id_wire(UINT32_MAX);
 	test_frame_bookkeeping();
 	test_append_boundary();
 	test_old_wrap_size();
