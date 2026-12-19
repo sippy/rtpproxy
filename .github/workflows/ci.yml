@@ -1,0 +1,22 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the behaviour tests (gcc)
+        run: |
+          cmake -S . -B build-gcc -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-gcc
+          ctest --test-dir build-gcc --output-on-failure
+      - name: Build and run the behaviour tests (clang, ASan+UBSan)
+        run: |
+          cmake -S . -B build-asan -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+          cmake --build build-asan
+          ctest --test-dir build-asan --output-on-failure
