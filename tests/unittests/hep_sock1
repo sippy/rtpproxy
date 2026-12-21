@@ -1,0 +1,10 @@
+#!/bin/sh
+
+# A failed HEP socket (re-)initialisation must not leave the closed
+# descriptor in ctp->sock, nor the stale address list in ctp->ai.
+
+BASEDIR="`dirname "${0}"`/.."
+. "${BASEDIR}/functions"
+
+${TOP_BUILDDIR}/modules/acct_rtcp_hep/hep_sock_test
+report "hep_sock_test"

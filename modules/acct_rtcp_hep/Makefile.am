@@ -11,7 +11,7 @@ pkglib_LTLIBRARIES = rtpp_acct_rtcp_hep.la
 noinst_LTLIBRARIES = librtpp_acct_rtcp_hep.la
 
 if ENABLE_noinst
-noinst_PROGRAMS = rtcp2json_test hep_gen_test
+noinst_PROGRAMS = rtcp2json_test hep_gen_test hep_sock_test
 endif
 if ENABLE_debug
 pkglib_LTLIBRARIES += rtpp_acct_rtcp_hep_debug.la
@@ -26,6 +26,11 @@ hep_gen_test_SOURCES = hep_gen_test.c $(MAINSRCDIR)/rtpp_sbuf.c rtcp2json.c \
 hep_gen_test_CPPFLAGS = -I$(HEPSRCDIR)
 hep_gen_test_CFLAGS = $(OPT_CFLAGS) $(AM_CFLAGS) $(LTO_FLAG)
 hep_gen_test_LDFLAGS = $(AM_CFLAGS) $(LTO_FLAG)
+
+hep_sock_test_SOURCES = hep_sock_test.c $(HEPSRCDIR)/core_hep.c
+hep_sock_test_CPPFLAGS = -I$(HEPSRCDIR)
+hep_sock_test_CFLAGS = $(OPT_CFLAGS) $(AM_CFLAGS) $(LTO_FLAG)
+hep_sock_test_LDFLAGS = $(AM_CFLAGS) $(LTO_FLAG)
 
 rtpp_acct_rtcp_hep_la_SOURCES = rtpp_acct_rtcp_hep.c rtcp2json.c \
   $(HEPSRCDIR)/core_hep.c rtpp_arh_conf.c
