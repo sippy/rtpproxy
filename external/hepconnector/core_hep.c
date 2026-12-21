@@ -101,6 +101,24 @@ static int initSSL(struct hep_ctx *ctp);
 
 static int send_data(struct hep_ctx *, void *buf, unsigned int len);
 
+/*
+ * Give up the descriptor and the address list of the previous connection
+ * attempt, so that neither is carried over into the next one.
+ */
+static void
+reset_hepsocket(struct hep_ctx *ctp)
+{
+
+    if (ctp->sock > 0) {
+        close(ctp->sock);
+    }
+    ctp->sock = 0;
+    if (ctp->ai != NULL) {
+        freeaddrinfo(ctp->ai);
+        ctp->ai = NULL;
+    }
+}
+
 #ifdef USE_ZLIB
 static void *
 compress_data(void *data, unsigned int *len)
@@ -383,10 +401,7 @@ int init_hepsocket (struct hep_ctx *ctp) {
     long arg;
     int res, s;
 
-    if(ctp->sock) {
-        close(ctp->sock);
-        ctp->sock = 0;
-    }
+    reset_hepsocket(ctp);
 
     if ((s = getaddrinfo(ctp->capt_host, ctp->capt_port, ctp->hints, &ctp->ai)) != 0) {
         fprintf(stderr, "capture: getaddrinfo: %s\n", gai_strerror(s));
@@ -395,6 +410,7 @@ int init_hepsocket (struct hep_ctx *ctp) {
 
     if((ctp->sock = socket(ctp->ai->ai_family, ctp->ai->ai_socktype, ctp->ai->ai_protocol)) < 0) {
         fprintf(stderr, "Sender socket creation failed: %s\n", strerror(errno));
+        ctp->sock = 0;
         goto e0;
     }
 
@@ -425,10 +441,8 @@ e0:
 int init_hepsocket_blocking (struct hep_ctx *ctp) {
 
     int s;
-    struct timeval tv;
-    fd_set myset;
 
-    if(ctp->sock) close(ctp->sock);
+    reset_hepsocket(ctp);
 
     if ((s = getaddrinfo(ctp->capt_host, ctp->capt_port, ctp->hints, &ctp->ai)) != 0) {            
             fprintf(stderr, "capture: getaddrinfo: %s\n", gai_strerror(s));
@@ -437,13 +451,15 @@ int init_hepsocket_blocking (struct hep_ctx *ctp) {
 
     if((ctp->sock = socket(ctp->ai->ai_family, ctp->ai->ai_socktype, ctp->ai->ai_protocol)) < 0) {
              fprintf(stderr, "Sender socket creation failed: %s\n", strerror(errno));
+             ctp->sock = 0;
              return 1;
     }
 
      if (connect(ctp->sock, ctp->ai->ai_addr, (socklen_t)(ctp->ai->ai_addrlen)) == -1) {
-         select(ctp->sock + 1 , NULL, &myset, NULL, &tv);
          if (errno != EINPROGRESS) {
              fprintf(stderr, "Sender socket creation failed: %s\n", strerror(errno));
+             close(ctp->sock);
+             ctp->sock = 0;
              return 1;    
           }
     }
