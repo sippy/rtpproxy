@@ -101,6 +101,31 @@ static int initSSL(struct hep_ctx *ctp);
 
 static int send_data(struct hep_ctx *, void *buf, unsigned int len);
 
+/*
+ * Give up the descriptor and the address list of the previous connection
+ * attempt, so that neither is carried over into the next one.
+ *
+ * A context left without a connection has ctp->sock at -1. Callers zero
+ * the context with memset(), so an uninitialised context has ctp->sock at
+ * 0, the process' stdin rather than a socket created here; only close
+ * descriptors above 0. The context must have been through
+ * init_hepsocket() or init_hepsocket_blocking() before it is used for
+ * sending.
+ */
+static void
+reset_hepsocket(struct hep_ctx *ctp)
+{
+
+    if (ctp->sock > 0) {
+        close(ctp->sock);
+    }
+    ctp->sock = -1;
+    if (ctp->ai != NULL) {
+        freeaddrinfo(ctp->ai);
+        ctp->ai = NULL;
+    }
+}
+
 #ifdef USE_ZLIB
 static void *
 compress_data(void *data, unsigned int *len)
@@ -135,6 +160,7 @@ hep_gen_dtor(struct hep_ctx *ctp)
         free(ctp->hep_hdr);
         ctp->hep_hdr = NULL;
     }
+    reset_hepsocket(ctp);
 }
 
 int hep_gen_fill(struct hep_ctx *ctp, rc_info_t *rcinfo)
@@ -203,7 +229,7 @@ int hep_gen_fill(struct hep_ctx *ctp, rc_info_t *rcinfo)
     /* Capture ID */
     hg->capt_id.chunk.vendor_id = htons(HEP_VID_GEN);
     hg->capt_id.chunk.type_id   = htons(HEP_TID_CAID);
-    hg->capt_id.data = htons(ctp->capt_id);
+    hg->capt_id.data = htonl(ctp->capt_id);
     hg->capt_id.chunk.length = htons(sizeof(hg->capt_id));
 
     return (0);
@@ -345,6 +371,12 @@ static int send_data (struct hep_ctx *ctp, void *buf, unsigned int len) {
 	void * p = buf;
 	//int sentbytes = 0;
 
+	/* No connection: a failed (re-)initialisation left ctp->sock at -1. */
+	if (ctp->sock < 0) {
+		fprintf(stderr, "send error: no socket\n");
+		return (-1);
+	}
+
 	if(!ctp->usessl) {
 	        	if(send(ctp->sock, p, len, 0) == -1) {
 	    	        	fprintf(stderr, "send error\n");
@@ -383,10 +415,7 @@ int init_hepsocket (struct hep_ctx *ctp) {
     long arg;
     int res, s;
 
-    if(ctp->sock) {
-        close(ctp->sock);
-        ctp->sock = 0;
-    }
+    reset_hepsocket(ctp);
 
     if ((s = getaddrinfo(ctp->capt_host, ctp->capt_port, ctp->hints, &ctp->ai)) != 0) {
         fprintf(stderr, "capture: getaddrinfo: %s\n", gai_strerror(s));
@@ -417,7 +446,7 @@ int init_hepsocket (struct hep_ctx *ctp) {
     return (0);
 e1:
     close(ctp->sock);
-    ctp->sock = 0;
+    ctp->sock = -1;
 e0:
     return (-1);
 }
@@ -425,10 +454,8 @@ e0:
 int init_hepsocket_blocking (struct hep_ctx *ctp) {
 
     int s;
-    struct timeval tv;
-    fd_set myset;
 
-    if(ctp->sock) close(ctp->sock);
+    reset_hepsocket(ctp);
 
     if ((s = getaddrinfo(ctp->capt_host, ctp->capt_port, ctp->hints, &ctp->ai)) != 0) {            
             fprintf(stderr, "capture: getaddrinfo: %s\n", gai_strerror(s));
@@ -441,9 +468,10 @@ int init_hepsocket_blocking (struct hep_ctx *ctp) {
     }
 
      if (connect(ctp->sock, ctp->ai->ai_addr, (socklen_t)(ctp->ai->ai_addrlen)) == -1) {
-         select(ctp->sock + 1 , NULL, &myset, NULL, &tv);
          if (errno != EINPROGRESS) {
              fprintf(stderr, "Sender socket creation failed: %s\n", strerror(errno));
+             close(ctp->sock);
+             ctp->sock = -1;
              return 1;    
           }
     }

@@ -60,7 +60,7 @@ struct hep_ctx {
     char *capt_host;
     char capt_port[sizeof("65535") + 1];
     char *capt_password;
-    int   capt_id;
+    uint32_t capt_id;
     int hep_version;
     int usessl;
     int pl_compress;
