@@ -341,6 +341,20 @@ init_config_bail(struct rtpp_cfg *cfsp, int rval, const char *msg, int memdeb)
 #endif
 }
 
+/* Parse octal permission bits within the caller's allowed range. */
+static int
+parse_mode(const char *arg, int *mode, int max)
+{
+    char *end;
+    long val;
+
+    val = strtol(arg, &end, 8);
+    if (end == arg || *end != '\0' || val < 0 || val > max)
+        return (-1);
+    *mode = val;
+    return (0);
+}
+
 static int
 init_config(struct rtpp_cfg *cfsp, int argc, const char * const *argv)
 {
@@ -696,7 +710,7 @@ init_config(struct rtpp_cfg *cfsp, int argc, const char * const *argv)
 	case 'w': {
             int sock_mode;
 
-	    if (atoi_saferange(optarg, &sock_mode, 0, 4095))
+	    if (parse_mode(optarg, &sock_mode, 07777) != 0)
                 IC_ERRX(1, "%s: socket mode argument is invalid", optarg);
             cfsp->runcreds->sock_mode = sock_mode;
 	    break;

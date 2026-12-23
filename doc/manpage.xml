@@ -574,9 +574,11 @@
         <term><option>-w</option> <replaceable>sock_mode</replaceable></term>
 
         <listitem>
-          <para>Set access mode for the controlling UNIX-socket (if used).
-          Only applies if rtpproxy runs under a different GID using
-          <option>-u</option> option.</para>
+          <para>Set access mode for the controlling UNIX-socket (if used),
+          in octal (0000 through 7777). Only applies if rtpproxy runs under
+          a different GID using <option>-u</option> option; the default in
+          that case is 0755. The mode is applied with chmod, so the umask
+          does not further restrict it.</para>
         </listitem>
       </varlistentry>
 
