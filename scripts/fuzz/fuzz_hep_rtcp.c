@@ -116,14 +116,6 @@ static void
 hep_fuzz_dtor(void)
 {
     hep_gen_dtor(&hep_ctx);
-    if (hep_ctx.sock > 0) {
-        close(hep_ctx.sock);
-        hep_ctx.sock = 0;
-    }
-    if (hep_ctx.ai != NULL) {
-        freeaddrinfo(hep_ctx.ai);
-        hep_ctx.ai = NULL;
-    }
     if (hep_ctx.capt_host != NULL) {
         free(hep_ctx.capt_host);
         hep_ctx.capt_host = NULL;

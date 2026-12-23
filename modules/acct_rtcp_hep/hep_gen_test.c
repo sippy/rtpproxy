@@ -26,14 +26,12 @@
  */
 
 /*
- * Check that hep_gen_append() refuses a chunk that does not fit the 16-bit
- * HEP3 chunk and frame length fields, instead of wrapping the length and
- * overrunning the frame buffer.
- *
- * The oversized payload is produced the way the acct_rtcp_hep module
- * produces it: one RTCP datagram of the maximum size rtpproxy accepts,
- * rendered through rtcp2json(). The frame is built up to the payload chunk
- * the same way send_hep() does it, without sending anything.
+ * Check that hep_gen_append() refuses the rtcp2json() body of the largest
+ * RTCP datagram rtpproxy accepts, which does not fit the 16-bit HEP3 chunk
+ * and frame length fields, and leaves the frame alone. The frame is built
+ * up to the payload chunk the same way send_hep() does it, without sending
+ * anything. The hep_gen_append() length boundaries themselves are covered
+ * by the hepconnector tests in external/hepconnector/tests/.
  */
 
 #include <sys/types.h>
@@ -116,9 +114,6 @@ main(void)
     rc_info_t ri;
     struct rtpp_sbuf *sbp;
     size_t rtcp_len, json_len, room, hlen;
-    const hep_chunk_t *chunk;
-    char *fill;
-    size_t fill_len;
 
     memset(&ctx, 0, sizeof(ctx));
     memset(&ri, 0, sizeof(ri));
@@ -155,48 +150,6 @@ main(void)
       (unsigned)ctx.hdr_len);
     rtpp_sbuf_dtor(sbp);
 
-    /* The largest payload that fits is still built, byte for byte. */
-    fill_len = UINT16_MAX;
-    fill = malloc(fill_len);
-    if (fill == NULL) {
-        fprintf(stderr, "malloc() failed\n");
-        exit(1);
-    }
-    memset(fill, 'x', fill_len);
-    frame_start(&ctx, &ri);
-    CHECK(ctx.hdr_len == hlen, "frame start length %u != %zu",
-      (unsigned)ctx.hdr_len, hlen);
-    CHECK(hep_gen_append(&ctx, HEP_VID_GEN, HEP_TID_PL_RAW, fill,
-      room) == 0, "payload of %zu bytes refused", room);
-    CHECK(ctx.hdr_len == UINT16_MAX, "frame length %u != %u",
-      (unsigned)ctx.hdr_len, (unsigned)UINT16_MAX);
-    chunk = (const hep_chunk_t *)((const char *)ctx.hep_hdr + hlen);
-    CHECK(ntohs(chunk->length) == room + sizeof(hep_chunk_t),
-      "chunk length %u != %zu", (unsigned)ntohs(chunk->length),
-      room + sizeof(hep_chunk_t));
-    CHECK(memcmp(chunk->data, fill, room) == 0,
-      "payload not copied intact");
-
-    /* One byte more is refused. */
-    frame_start(&ctx, &ri);
-    CHECK(hep_gen_append(&ctx, HEP_VID_GEN, HEP_TID_PL_RAW, fill,
-      room + 1) != 0, "payload of %zu bytes accepted", room + 1);
-    CHECK(ctx.hdr_len == hlen, "frame length changed: %zu -> %u", hlen,
-      (unsigned)ctx.hdr_len);
-
-    /*
-     * So is a payload whose chunk length would wrap to a few bytes: a
-     * 16-bit length used to size the realloc() to almost nothing here
-     * while the copy still wrote the whole payload.
-     */
-    frame_start(&ctx, &ri);
-    CHECK(hep_gen_append(&ctx, HEP_VID_GEN, HEP_TID_PL_RAW, fill,
-      UINT16_MAX - 2) != 0, "payload of %u bytes accepted",
-      (unsigned)(UINT16_MAX - 2));
-    CHECK(ctx.hdr_len == hlen, "frame length changed: %zu -> %u", hlen,
-      (unsigned)ctx.hdr_len);
-
-    free(fill);
     free(ctx.hep_hdr);
     if (nfail != 0) {
         fprintf(stderr, "%d check(s) failed\n", nfail);
