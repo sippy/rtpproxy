@@ -1,0 +1,10 @@
+#!/bin/sh
+
+# Tests that a stream whose address was filled in inside the update window,
+# before an SSRC could be latched, is re-latched after the next update.
+
+BASEDIR="`dirname "${0}"`/.."
+. "${BASEDIR}/functions"
+
+${PYINT} "${BASEDIR}/forwarding/relatch_nossrc.py" "${RTPPROXY}"
+report "re-latch of a stream filled in without SSRC"
