@@ -68,3 +68,14 @@ ${EXTRACTAUDIO} ${rbase} ${rbase}.wav >/dev/null 2>&1
 test ${?} -eq 1
 report "extractaudio rejects a truncated adhoc record"
 rm -f ${rbase}.a.rtp ${rbase}.o.rtp ${rbase}.wav
+
+# The ".a.rtp" and ".o.rtp" suffixes are appended to the recording name in
+# fixed-size buffers, so a name that does not fit has to be refused up front.
+rbase="badargs.longname"
+while [ ${#rbase} -lt 8192 ]
+do
+  rbase="${rbase}${rbase}"
+done
+${EXTRACTAUDIO} ${rbase} ${rbase}.wav 2>&1 >/dev/null | \
+ grep -q "recording name is too long"
+report "extractaudio refuses an over-long recording name"

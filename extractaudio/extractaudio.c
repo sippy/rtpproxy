@@ -479,9 +479,15 @@ main(int argc, char **argv)
     }
 
     if (aname == NULL && bname == NULL) {
-        sprintf(aname_s, "%s.a.rtp", argv[0]);
+        if (snprintf(aname_s, sizeof(aname_s), "%s.a.rtp", argv[0]) >=
+          (int)sizeof(aname_s) ||
+          snprintf(bname_s, sizeof(bname_s), "%s.o.rtp", argv[0]) >=
+          (int)sizeof(bname_s)) {
+            warnx("recording name is too long");
+            ecode = 1;
+            goto done;
+        }
         aname = aname_s;
-        sprintf(bname_s, "%s.o.rtp", argv[0]);
         bname = bname_s;
         argv += 1;
         argc -= 1;
