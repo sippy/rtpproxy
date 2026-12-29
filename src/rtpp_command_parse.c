@@ -284,7 +284,13 @@ rtpp_command_pre_parse(const struct rtpp_cfg *cfsp, struct rtpp_command *cmd)
     if (cprops.fpos > 0) {
         cmd->cca.from_tag = rtpp_str_fix(&cmd->args.v[cprops.fpos]);
     }
-    if (cprops.tpos > 0) {
+    /*
+     * The to-tag is optional for every command that has it, so it is only
+     * there when the command actually carries that many arguments. Leave
+     * cca.to_tag at NULL otherwise, the way the UPDATE and LOOKUP parser
+     * does, so that the "no to-tag given" checks downstream work.
+     */
+    if (cprops.tpos > 0 && cmd->args.c > cprops.tpos) {
         cmd->cca.to_tag = rtpp_str_fix(&cmd->args.v[cprops.tpos]);
     }
     return (0);
