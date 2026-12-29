@@ -56,6 +56,7 @@
 #include "rtp.h"
 #include "rtpp_time.h"
 #include "rtp_packet.h"
+#include "rtp_info.h"
 #include "rtpp_notify.h"
 #include "rtpp_timeout_data.h"
 #include "rtpp_command_args.h"
@@ -195,8 +196,12 @@ rtpp_catch_dtmf_worker(const struct rtpp_wthrdata *wp)
         }
         wip = rtpp_wi_data_get_ptr(wi, sizeof(*wip), sizeof(*wip));
 
-        struct rtp_dtmf_event *dtmf =
-            (struct rtp_dtmf_event *)(wip->pkt->data.buf + sizeof(rtp_hdr_t));
+        if (wip->pkt->parsed == NULL ||
+          wip->pkt->parsed->data_size < sizeof(struct rtp_dtmf_event)) {
+            goto skip;
+        }
+        struct rtp_dtmf_event *dtmf = (struct rtp_dtmf_event *)
+            (wip->pkt->data.buf + wip->pkt->parsed->data_offset);
         if (dtmf->event >= sizeof(dtmf_events) - 1) {
             RTPP_LOG(pvt->mself->log, RTPP_LOG_DBUG, "Unhandled DTMF event %u", dtmf->event);
             goto skip;
@@ -403,7 +408,12 @@ rtp_packet_is_dtmf(struct pkt_proc_ctx *pktx)
     if (pktx->strmp_in->pipe_type != PIPE_RTP)
         return (0);
     rtps_c = pktx->pproc->arg;
+    if (pktx->pktp->size < sizeof(rtp_hdr_t))
+        return (0);
     if (atomic_load(&(rtps_c->pt)) != pktx->pktp->data.header.pt)
+        return (0);
+    if (rtp_packet_parse(pktx->pktp) != RTP_PARSER_OK ||
+      pktx->pktp->parsed->data_size < sizeof(struct rtp_dtmf_event))
         return (0);
     pktx->auxp = rtps_c;
 
