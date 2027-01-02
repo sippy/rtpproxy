@@ -17,6 +17,33 @@ ExecStart=/usr/bin/rtpproxy -f -s systemd: -p /run/rtpproxy/rtpproxy.pid $OPTION
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 
+# Limit what the daemon can do if somebody exploits a bug in it. /var, /run
+# and /tmp stay as they are: the paths for recordings, prompts and sockets
+# are set in OPTIONS. Files below /home, or files written below /etc or /usr,
+# need a drop-in that relaxes ProtectHome= or ProtectSystem=.
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+ProtectProc=invisible
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# @aio is left in: it carries the io_uring system calls, which the planned
+# io_uring media I/O needs.
+SystemCallFilter=~@keyring
+SystemCallErrorNumber=EPERM
+
 [Install]
 Also=rtpproxy.socket
 WantedBy=multi-user.target
