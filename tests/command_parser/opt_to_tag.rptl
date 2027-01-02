@@ -1,0 +1,17 @@
+# The to-tag argument is optional for D, R, N, S, P, C and Q. A command
+# sent without it must act only on the session its from-tag names, not on
+# one that merely carries a ";" in its own from-tag.
+
+.eval: 0 -> CRES_OK
+.eval: E50 -> ECODE_SESUNKN
+.eval: ../src/rtpproxy_debug -> RTPPROXY_BIN
+socket rtpp: stdio: -d warn -p /dev/null -l *
+
+.echo: Session whose from-tag starts with a semicolon...
+rtpp: U callid_tt0 127.0.0.1 12345 ;1 -> validate_port(PORT_A)
+
+.echo: A D without a to-tag must not match it...
+rtpp: D callid_tt0 other_tag -> str_compare(ECODE_SESUNKN)
+
+.echo: The from-tag it does name still matches...
+rtpp: D callid_tt0 ;1 -> str_compare(CRES_OK)
